@@ -133,73 +133,97 @@ export const OTShareCard: React.FC<OTShareCardProps> = ({
           </div>
         </div>
 
-        {/* Right Side: Detailed Breakdown List per Rate */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full lg:flex-1">
-          {/* OT 1.5 Card */}
-          <div className="flex sm:flex-col items-center sm:items-start justify-between p-3.5 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-800/50">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-              <span className="font-bold text-slate-700 dark:text-slate-300 text-xs">OT 1.5 เท่า</span>
-            </div>
-            <div className="mt-0 sm:mt-2 text-right sm:text-left">
-              <div className="flex items-baseline gap-1 justify-end sm:justify-start">
-                <span className="font-extrabold text-slate-900 dark:text-white text-base">
-                  {summary.totalOt1_5_hours}
-                </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">ชม.</span>
-                <span className="text-emerald-600 dark:text-emerald-400 text-xs font-semibold ml-1">
-                  ({p1_5.toFixed(1)}%)
-                </span>
-              </div>
-              <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 block mt-0.5 tabular-nums font-mono">
-                {formatMoney(summary.ot1_5_amount)}
-              </span>
-            </div>
-          </div>
+        {/* Right Side: Detailed Breakdown List per Rate (Always 3 Columns × 1 Row) */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full lg:flex-1">
+          {(
+            [
+              {
+                key: '1.5',
+                shortLabel: 'OT 1.5x',
+                fullLabel: 'OT 1.5 เท่า',
+                hours: summary.totalOt1_5_hours,
+                percent: p1_5,
+                amount: summary.ot1_5_amount,
+                cardClass:
+                  'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-800/50',
+                dotClass: 'bg-emerald-500',
+                pctClass: 'text-emerald-600 dark:text-emerald-400',
+                moneyClass: 'text-emerald-700 dark:text-emerald-300',
+              },
+              {
+                key: '1.0',
+                shortLabel: 'OT 1.0x',
+                fullLabel: 'OT 1.0 เท่า',
+                hours: summary.totalOt1_0_hours,
+                percent: p1_0,
+                amount: summary.ot1_0_amount,
+                cardClass:
+                  'bg-blue-50/50 dark:bg-blue-950/20 border-blue-200/60 dark:border-blue-800/50',
+                dotClass: 'bg-blue-500',
+                pctClass: 'text-blue-600 dark:text-blue-400',
+                moneyClass: 'text-blue-700 dark:text-blue-300',
+              },
+              {
+                key: '3.0',
+                shortLabel: 'OT 3.0x',
+                fullLabel: 'OT 3.0 เท่า',
+                hours: summary.totalOt3_0_hours,
+                percent: p3_0,
+                amount: summary.ot3_0_amount,
+                cardClass:
+                  'bg-purple-50/50 dark:bg-purple-950/20 border-purple-200/60 dark:border-purple-800/50',
+                dotClass: 'bg-purple-500',
+                pctClass: 'text-purple-600 dark:text-purple-400',
+                moneyClass: 'text-purple-700 dark:text-purple-300',
+              },
+            ] as const
+          ).map((rate) => {
+            const roundedPct = Math.round(rate.percent * 10) / 10;
+            const pctText = Number.isInteger(roundedPct)
+              ? `${roundedPct}%`
+              : `${roundedPct.toFixed(1)}%`;
+            const formattedMoney = formatMoney(rate.amount);
 
-          {/* OT 1.0 Card */}
-          <div className="flex sm:flex-col items-center sm:items-start justify-between p-3.5 rounded-xl bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/60 dark:border-blue-800/50">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
-              <span className="font-bold text-slate-700 dark:text-slate-300 text-xs">OT 1.0 เท่า</span>
-            </div>
-            <div className="mt-0 sm:mt-2 text-right sm:text-left">
-              <div className="flex items-baseline gap-1 justify-end sm:justify-start">
-                <span className="font-extrabold text-slate-900 dark:text-white text-base">
-                  {summary.totalOt1_0_hours}
-                </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">ชม.</span>
-                <span className="text-blue-600 dark:text-blue-400 text-xs font-semibold ml-1">
-                  ({p1_0.toFixed(1)}%)
-                </span>
-              </div>
-              <span className="text-xs font-bold text-blue-700 dark:text-blue-300 block mt-0.5 tabular-nums font-mono">
-                {formatMoney(summary.ot1_0_amount)}
-              </span>
-            </div>
-          </div>
+            return (
+              <div
+                key={rate.key}
+                className={`min-w-0 flex flex-col justify-between p-2 sm:p-3.5 rounded-xl border ${rate.cardClass}`}
+              >
+                <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0 ${rate.dotClass}`}
+                  />
+                  <span className="font-bold text-slate-700 dark:text-slate-300 text-[11px] sm:text-xs whitespace-nowrap truncate">
+                    <span className="sm:hidden">{rate.shortLabel}</span>
+                    <span className="hidden sm:inline">{rate.fullLabel}</span>
+                  </span>
+                </div>
 
-          {/* OT 3.0 Card */}
-          <div className="flex sm:flex-col items-center sm:items-start justify-between p-3.5 rounded-xl bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/60 dark:border-purple-800/50">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-purple-500"></span>
-              <span className="font-bold text-slate-700 dark:text-slate-300 text-xs">OT 3.0 เท่า</span>
-            </div>
-            <div className="mt-0 sm:mt-2 text-right sm:text-left">
-              <div className="flex items-baseline gap-1 justify-end sm:justify-start">
-                <span className="font-extrabold text-slate-900 dark:text-white text-base">
-                  {summary.totalOt3_0_hours}
-                </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">ชม.</span>
-                <span className="text-purple-600 dark:text-purple-400 text-xs font-semibold ml-1">
-                  ({p3_0.toFixed(1)}%)
-                </span>
+                <div className="mt-1.5 sm:mt-2 min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-1 gap-y-0.5 leading-tight">
+                    <span className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base tabular-nums">
+                      {rate.hours}
+                    </span>
+                    <span className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      ชม.
+                    </span>
+                    <span
+                      className={`text-[10px] sm:text-xs font-semibold tabular-nums whitespace-nowrap ${rate.pctClass}`}
+                    >
+                      ({pctText})
+                    </span>
+                  </div>
+                  <span
+                    title={formattedMoney}
+                    className={`text-[11px] sm:text-xs font-bold block mt-1 tabular-nums font-mono truncate ${rate.moneyClass}`}
+                  >
+                    {formattedMoney}
+                  </span>
+                </div>
               </div>
-              <span className="text-xs font-bold text-purple-700 dark:text-purple-300 block mt-0.5 tabular-nums font-mono">
-                {formatMoney(summary.ot3_0_amount)}
-              </span>
-            </div>
-          </div>
+            );
+          })}
         </div>
 
       </div>

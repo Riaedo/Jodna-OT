@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { DailyRecord, PayrollSettings, PayrollSummary } from '../types/overtime';
 import { formatCurrency } from '../utils/calculator';
-import { Calendar as CalendarIcon, Plus } from 'lucide-react';
+import { Calendar as CalendarIcon, Clock, Plus } from 'lucide-react';
 import { useMoneyVisibility, MONEY_MASK } from '../context/MoneyVisibilityContext';
 
 interface CalendarViewProps {
@@ -53,24 +53,45 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors">
       
       {/* Calendar Header - Compact */}
-      <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50/50 dark:bg-slate-800/40">
-        <div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <CalendarIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-            <h3 className="text-sm sm:text-base font-bold text-slate-800 dark:text-white">
-              ปฏิทินกะและบันทึกชั่วโมงโอที
-            </h3>
-            <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-              กะ {settings.shiftGroup}
-            </span>
+      <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-2.5 bg-slate-50/50 dark:bg-slate-800/40">
+        <div className="flex items-start sm:items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <CalendarIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <h3 className="text-sm sm:text-base font-bold text-slate-800 dark:text-white">
+                ปฏิทินกะและบันทึกชั่วโมงโอที
+              </h3>
+              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
+                กะ {settings.shiftGroup}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              คลิกที่ช่องวันที่เพื่อบันทึกหรือแก้ไขชั่วโมง OT หรือลงบันทึกการลา
+            </p>
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            คลิกที่ช่องวันที่เพื่อบันทึกหรือแก้ไขชั่วโมง OT หรือลงบันทึกการลา
-          </p>
+
+          {/* Live Total OT Hours Summary Badge for Active Cycle */}
+          <div
+            title={`ยอดรวมชั่วโมงโอทีทั้งหมดในรอบบิลนี้ (${summary.totalOtHours} ชั่วโมง)`}
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/30 dark:border-emerald-400/30 text-emerald-700 dark:text-emerald-300 shrink-0 whitespace-nowrap"
+          >
+            <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <div className="flex items-baseline gap-1 text-xs sm:text-sm leading-none">
+              <span className="font-semibold text-emerald-700/90 dark:text-emerald-300/90">
+                OT รวม:
+              </span>
+              <span className="font-extrabold font-mono tabular-nums text-emerald-800 dark:text-white text-sm sm:text-base">
+                {summary.totalOtHours}
+              </span>
+              <span className="text-[11px] sm:text-xs font-semibold text-emerald-700/90 dark:text-emerald-300/90">
+                ชม.
+              </span>
+            </div>
+          </div>
         </div>
 
         {/* Calendar Legend */}
-        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-[10px]">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-[10px] pt-2 border-t border-slate-200/70 dark:border-slate-800/80">
           {settings.shiftWorkEnabled && (
             <>
               <span className="flex items-center gap-1 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded border border-amber-200 dark:border-amber-800 font-semibold">
