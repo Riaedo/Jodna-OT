@@ -2156,47 +2156,24 @@ export default function App() {
 
             {/* 2. CALENDAR VIEW (2: ปฏิทืนกะ ให้แสดงเป็นหน้าแยกเหมือน บันทึกการลา & 9: ONLY place to record/edit OT!) */}
             {currentView === 'calendar' && (
-              <div className="space-y-5 sm:space-y-6">
+              <div className="space-y-3 sm:space-y-4">
                 
-                {/* Dedicated Calendar Page Header Banner */}
-                <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-3xl p-5 sm:p-6 border border-indigo-500/20 shadow-xl text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="p-2 rounded-xl bg-indigo-500/20 text-indigo-300">
-                        <CalendarIcon className="w-5 h-5" />
-                      </span>
-                      <span className="text-xs uppercase tracking-wider font-bold text-indigo-300">
-                        ระบบปฏิทินกะ & บันทึกการทำงาน (Shift Calendar)
-                      </span>
-                    </div>
-                    <h2 className="text-xl sm:text-2xl font-black text-white mt-2">
-                      ปฏิทินกะทำงานและบันทึก OT {cycleLabel ? `ประจำรอบ ${cycleLabel}` : ''}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl leading-relaxed">
-                      คลิกที่ช่องวันที่ในตารางปฏิทินเพื่อบันทึกหรือแก้ไขชั่วโมง OT หรือลงสถานะวันลา (ป่วย E, กิจ D, พักร้อน J)
-                    </p>
+                {/* Compact Single-Row Calendar Top Bar */}
+                <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-xl sm:rounded-2xl px-3 py-2 border border-indigo-500/20 shadow-sm text-white flex items-center justify-between gap-2 min-h-[44px]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CalendarIcon className="w-4 h-4 text-indigo-300 shrink-0" />
+                    <span className="text-xs sm:text-sm font-bold text-white truncate">
+                      {cycleLabel ? `รอบ ${cycleLabel}` : 'ปฏิทินกะทำงาน'}
+                    </span>
                   </div>
 
-                  {/* Action Buttons in Calendar Header */}
-                  <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
-                    {settings.shiftWorkEnabled && (
-                      <button
-                        onClick={handleReapplyShiftPattern}
-                        title="คำนวณและปรับผังกะ Day/Night และวันหยุดเสาร์ให้อัตโนมัติตามกฎ 2 สัปดาห์"
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition-all active:scale-95"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span>จัดตารางกะอัตโนมัติรอบนี้</span>
-                      </button>
-                    )}
-
-                    <button
-                      onClick={() => setIsPaySlipModalOpen(true)}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors"
-                    >
-                      <span>ดูสลิปเงินเดือน</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsPaySlipModalOpen(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>ดูสลิปเงินเดือน</span>
+                  </button>
                 </div>
 
                 {/* Shift Quick Bar: If Shift Work Enabled */}

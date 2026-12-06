@@ -391,29 +391,30 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
   return (
     <div className="space-y-5 sm:space-y-6">
       {activeModule === 'hub' ? (
-        /* Dual Cards Hub (แถวละ 2 การ์ดบน PC/Tablet, 1 การ์ดบนมือถือ รวม 4 การ์ด) */
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+        /* 2-Column Module Cards Hub (3 rows × 2 columns on both mobile & desktop) */
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
           {/* Card 1: Annual Financial & Attendance Records */}
           <button
             type="button"
             onClick={() => setActiveModule('annual_records')}
-            className="w-full bg-slate-900/90 border border-indigo-500/60 hover:border-indigo-400 shadow-lg shadow-indigo-500/10 rounded-2xl p-5 sm:p-6 text-left transition-all duration-200 hover:-translate-y-0.5 flex items-start gap-4 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            className="w-full h-full bg-slate-900/90 border border-indigo-500/60 hover:border-indigo-400 shadow-lg shadow-indigo-500/10 rounded-2xl p-3 sm:p-4 text-left transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer"
           >
-            <div className="shrink-0 p-3 sm:p-3.5 rounded-xl bg-indigo-500/20 border border-indigo-500/40 text-indigo-400 group-hover:bg-indigo-500/30 transition-colors">
-              <LayoutDashboard className="w-6 h-6" />
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
-                  1. บันทึกการทำงานและรายได้ประจำปี{' '}
-                  <span className="text-indigo-400 font-semibold block sm:inline">
-                    (ANNUAL FINANCIAL &amp; ATTENDANCE RECORDS)
-                  </span>
-                </h3>
-                <ArrowRight className="w-4 h-4 text-indigo-400/70 group-hover:text-indigo-300 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="shrink-0 p-2 sm:p-2.5 rounded-xl bg-indigo-500/20 border border-indigo-500/40 text-indigo-400 group-hover:bg-indigo-500/30 transition-colors">
+                  <LayoutDashboard className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-400/70 group-hover:text-indigo-300 group-hover:translate-x-0.5 transition-all shrink-0" />
               </div>
-              <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
+
+              <h3 className="text-xs sm:text-sm font-bold text-white leading-snug">
+                1. บันทึกการทำงานและรายได้ประจำปี
+                <span className="hidden sm:inline text-indigo-400 font-semibold">
+                  {' '}
+                  (Annual Financial &amp; Attendance)
+                </span>
+              </h3>
+              <p className="text-[11px] sm:text-xs text-slate-300 mt-1 leading-snug line-clamp-2">
                 สรุปเงินได้สุทธิ ค่าโอที ภาษี และสถิติวันลา 12 รอบวิก
               </p>
             </div>
@@ -423,28 +424,32 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveModule('salary_increment')}
-            className="w-full bg-slate-900/90 border border-slate-800 hover:border-emerald-500/60 shadow-lg hover:shadow-emerald-500/10 rounded-2xl p-5 sm:p-6 text-left transition-all duration-200 hover:-translate-y-0.5 flex items-start gap-4 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="w-full h-full bg-slate-900/90 border border-slate-800 hover:border-emerald-500/60 shadow-lg hover:shadow-emerald-500/10 rounded-2xl p-3 sm:p-4 text-left transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer"
           >
-            <div className="shrink-0 p-3 sm:p-3.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 group-hover:bg-emerald-500 group-hover:text-white transition-colors">
-              <TrendingUp className="w-6 h-6" />
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
-                  2. บันทึกการเพิ่มของเงินเดือน{' '}
-                  <span className="text-emerald-400 font-semibold">(Salary Increment)</span>
-                </h3>
-                <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-400 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="shrink-0 p-2 sm:p-2.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 group-hover:bg-emerald-500 group-hover:text-white transition-colors">
+                  <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500 group-hover:text-emerald-400 group-hover:translate-x-0.5 transition-all shrink-0" />
               </div>
-              <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
+
+              <h3 className="text-xs sm:text-sm font-bold text-white leading-snug">
+                2. บันทึกการเพิ่มของเงินเดือน
+                <span className="hidden sm:inline text-emerald-400 font-semibold">
+                  {' '}
+                  (Salary Increment)
+                </span>
+              </h3>
+              <p className="text-[11px] sm:text-xs text-slate-300 mt-1 leading-snug line-clamp-2">
                 ปรับฐานเงินเดือนตามช่วงเดือนอัตโนมัติ
               </p>
-              <div className="mt-2.5">
-                <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  ปรับฐานเงินเดือนตามช่วงเดือนอัตโนมัติ
-                </span>
-              </div>
+            </div>
+
+            <div className="min-w-0">
+              <span className="inline-block max-w-full truncate text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                ปรับฐานอัตโนมัติตามรอบเดือน
+              </span>
             </div>
           </button>
 
@@ -452,21 +457,24 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveModule('yearly_leave')}
-            className="w-full bg-slate-900/90 border border-slate-800 hover:border-purple-500/60 shadow-lg hover:shadow-purple-500/10 rounded-2xl p-5 sm:p-6 text-left transition-all duration-200 hover:-translate-y-0.5 flex items-start gap-4 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+            className="w-full h-full bg-slate-900/90 border border-slate-800 hover:border-purple-500/60 shadow-lg hover:shadow-purple-500/10 rounded-2xl p-3 sm:p-4 text-left transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 cursor-pointer"
           >
-            <div className="shrink-0 p-3 sm:p-3.5 rounded-xl bg-purple-500/20 border border-purple-500/40 text-purple-400 group-hover:bg-purple-500 group-hover:text-white transition-colors">
-              <CalendarDays className="w-6 h-6" />
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
-                  3. บันทึกสถิติการลาประจำปี{' '}
-                  <span className="text-purple-400 font-semibold">(Annual Leave Records)</span>
-                </h3>
-                <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-purple-400 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="shrink-0 p-2 sm:p-2.5 rounded-xl bg-purple-500/20 border border-purple-500/40 text-purple-400 group-hover:bg-purple-500 group-hover:text-white transition-colors">
+                  <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500 group-hover:text-purple-400 group-hover:translate-x-0.5 transition-all shrink-0" />
               </div>
-              <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
+
+              <h3 className="text-xs sm:text-sm font-bold text-white leading-snug">
+                3. บันทึกสถิติการลาประจำปี
+                <span className="hidden sm:inline text-purple-400 font-semibold">
+                  {' '}
+                  (Annual Leave Records)
+                </span>
+              </h3>
+              <p className="text-[11px] sm:text-xs text-slate-300 mt-1 leading-snug line-clamp-2">
                 ตรวจสอบวันลาพักร้อน (J) ลาป่วย (E) ลากิจ (D) และโควต้าวันลารอบปี
               </p>
             </div>
@@ -476,21 +484,24 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveModule('holidays')}
-            className="w-full bg-slate-900/90 border border-slate-800 hover:border-amber-500/60 shadow-lg hover:shadow-amber-500/10 rounded-2xl p-5 sm:p-6 text-left transition-all duration-200 hover:-translate-y-0.5 flex items-start gap-4 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="w-full h-full bg-slate-900/90 border border-slate-800 hover:border-amber-500/60 shadow-lg hover:shadow-amber-500/10 rounded-2xl p-3 sm:p-4 text-left transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
           >
-            <div className="shrink-0 p-3 sm:p-3.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 group-hover:bg-amber-500 group-hover:text-white transition-colors">
-              <CalendarCheck className="w-6 h-6" />
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
-                  4. ปฏิทินวันหยุดประจำปี{' '}
-                  <span className="text-amber-400 font-semibold">(Annual Holidays)</span>
-                </h3>
-                <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-amber-400 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="shrink-0 p-2 sm:p-2.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 group-hover:bg-amber-500 group-hover:text-white transition-colors">
+                  <CalendarCheck className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500 group-hover:text-amber-400 group-hover:translate-x-0.5 transition-all shrink-0" />
               </div>
-              <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
+
+              <h3 className="text-xs sm:text-sm font-bold text-white leading-snug">
+                4. ปฏิทินวันหยุดประจำปี
+                <span className="hidden sm:inline text-amber-400 font-semibold">
+                  {' '}
+                  (Annual Holidays)
+                </span>
+              </h3>
+              <p className="text-[11px] sm:text-xs text-slate-300 mt-1 leading-snug line-clamp-2">
                 จัดการวันหยุดประจำปี คัดลอกต้นแบบข้ามปี และนำไปใช้กับรอบวิกปัจจุบัน
               </p>
             </div>
@@ -500,31 +511,35 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveModule('payslip_vault')}
-            className="w-full bg-slate-900/90 border border-slate-800 hover:border-cyan-500/60 shadow-lg hover:shadow-cyan-500/10 rounded-2xl p-5 sm:p-6 text-left transition-all duration-200 hover:-translate-y-0.5 flex items-start gap-4 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            className="w-full h-full bg-slate-900/90 border border-slate-800 hover:border-cyan-500/60 shadow-lg hover:shadow-cyan-500/10 rounded-2xl p-3 sm:p-4 text-left transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer"
           >
-            <div className="shrink-0 p-3 sm:p-3.5 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 group-hover:bg-cyan-500 group-hover:text-white transition-colors">
-              <FileImage className="w-6 h-6" />
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="shrink-0 p-2 sm:p-2.5 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 group-hover:bg-cyan-500 group-hover:text-white transition-colors">
+                  <FileImage className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500 group-hover:text-cyan-400 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+
+              <h3 className="text-xs sm:text-sm font-bold text-white leading-snug">
+                5. คลังสลิปเงินเดือน &amp; PDF
+                <span className="hidden sm:inline text-cyan-400 font-semibold">
+                  {' '}
+                  (PaySlip Vault &amp; PDF)
+                </span>
+              </h3>
+              <p className="text-[11px] sm:text-xs text-slate-300 mt-1 leading-snug line-clamp-2">
+                ถ่ายภาพหรืออัปโหลดสลิปแยกตามรอบเดือน เปิดดูย้อนหลังและส่งออก PDF
+              </p>
             </div>
 
-            <div className="flex-1 min-w-0">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
-                  5. บันทึกภาพถ่ายสลิปเงินเดือน &amp; PDF{' '}
-                  <span className="text-cyan-400 font-semibold">(PaySlip Photo Vault &amp; PDF)</span>
-                </h3>
-                <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-              </div>
-              <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
-                ถ่ายภาพหรืออัปโหลดสลิปเงินเดือนแยกตามรอบเดือน เปิดดูย้อนหลังและดาวน์โหลดเป็นไฟล์ PDF ขนาด A4
-              </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                  บันทึกแล้ว {paySlips.length} ใบ
-                </span>
-                <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-                  รองรับกล้องมือถือ &amp; ส่งออก PDF
-                </span>
-              </div>
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="inline-block max-w-full truncate text-[10px] font-bold px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 tabular-nums">
+                บันทึกแล้ว {paySlips.length} ใบ
+              </span>
+              <span className="hidden sm:inline-block max-w-full truncate text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                รองรับกล้องมือถือ &amp; ส่งออก PDF
+              </span>
             </div>
           </button>
 
@@ -532,41 +547,45 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveModule('tax_calculator')}
-            className="w-full bg-slate-900/90 border border-slate-800 hover:border-rose-500/60 shadow-lg hover:shadow-rose-500/10 rounded-2xl p-5 sm:p-6 text-left transition-all duration-200 hover:-translate-y-0.5 flex items-start gap-4 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            className="w-full h-full bg-slate-900/90 border border-slate-800 hover:border-rose-500/60 shadow-lg hover:shadow-rose-500/10 rounded-2xl p-3 sm:p-4 text-left transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 cursor-pointer"
           >
-            <div className="shrink-0 p-3 sm:p-3.5 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-400 group-hover:bg-rose-500 group-hover:text-white transition-colors">
-              <Calculator className="w-6 h-6" />
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="shrink-0 p-2 sm:p-2.5 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-400 group-hover:bg-rose-500 group-hover:text-white transition-colors">
+                  <Calculator className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500 group-hover:text-rose-400 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+
+              <h3 className="text-xs sm:text-sm font-bold text-white leading-snug">
+                6. คำนวณภาษีและค่าลดหย่อน
+                <span className="hidden sm:inline text-rose-400 font-semibold">
+                  {' '}
+                  (Tax &amp; Deductions Planner)
+                </span>
+              </h3>
+              <p className="text-[11px] sm:text-xs text-slate-300 mt-1 leading-snug line-clamp-2">
+                คำนวณภาษีขั้นบันได 0-35% พร้อมวางแผนลดหย่อนอัตโนมัติจากรายได้ 12 เดือน
+              </p>
             </div>
 
-            <div className="flex-1 min-w-0">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
-                  6. คำนวณภาษีและค่าลดหย่อนประจำปี{' '}
-                  <span className="text-rose-400 font-semibold">(Tax &amp; Deductions Planner)</span>
-                </h3>
-                <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-rose-400 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-              </div>
-              <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
-                คำนวณภาษีเงินได้บุคคลธรรมดาแบบขั้นบันได 0-35% พร้อมวางแผนค่าลดหย่อนอัตโนมัติจากรายได้ 12 เดือน
-              </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-slate-800 text-slate-200 border border-slate-700 tabular-nums">
-                  หัก ณ ที่จ่ายปี {taxPreviewYear}: {formatMoney(hubTaxSummary.totalWithholdingTaxPaid)}
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="hidden sm:inline-block max-w-full truncate text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-200 border border-slate-700 tabular-nums">
+                หัก ณ ที่จ่ายปี {taxPreviewYear}: {formatMoney(hubTaxSummary.totalWithholdingTaxPaid)}
+              </span>
+              {hubTaxSummary.settlementStatus === 'REFUND' ? (
+                <span className="inline-block max-w-full truncate text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 tabular-nums">
+                  คืนภาษี +{formatMoney(Math.abs(hubTaxSummary.settlementDiff))}
                 </span>
-                {hubTaxSummary.settlementStatus === 'REFUND' ? (
-                  <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 tabular-nums">
-                    มีสิทธิขอคืนภาษี +{formatMoney(Math.abs(hubTaxSummary.settlementDiff))}
-                  </span>
-                ) : hubTaxSummary.settlementStatus === 'PAYABLE' ? (
-                  <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 tabular-nums">
-                    ต้องจ่ายเพิ่ม {formatMoney(Math.abs(hubTaxSummary.settlementDiff))}
-                  </span>
-                ) : (
-                  <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30">
-                    พอดี / ไม่ต้องเสียภาษีเพิ่ม
-                  </span>
-                )}
-              </div>
+              ) : hubTaxSummary.settlementStatus === 'PAYABLE' ? (
+                <span className="inline-block max-w-full truncate text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 tabular-nums">
+                  จ่ายเพิ่ม {formatMoney(Math.abs(hubTaxSummary.settlementDiff))}
+                </span>
+              ) : (
+                <span className="inline-block max-w-full truncate text-[10px] font-bold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                  ไม่ต้องเสียภาษีเพิ่ม
+                </span>
+              )}
             </div>
           </button>
         </div>

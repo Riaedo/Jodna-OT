@@ -41,12 +41,12 @@ export const OTShareCard: React.FC<OTShareCardProps> = ({
     <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors">
       
       {/* Upper Section: Donut Chart on Left, OT Rate Cards on Right */}
-      <div className="p-4 sm:p-5 flex flex-col lg:flex-row items-center justify-between gap-6 border-b border-slate-100 dark:border-slate-800/80">
+      <div className="p-3.5 sm:p-5 flex flex-col lg:flex-row items-center justify-between gap-4 sm:gap-6 border-b border-slate-100 dark:border-slate-800/80">
         
         {/* Left Side: Donut / Pie Chart */}
-        <div className="flex items-center gap-5 sm:gap-6 shrink-0 w-full sm:w-auto justify-center sm:justify-start">
-          <div className="relative w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center shrink-0">
-            <svg className="w-32 h-32 sm:w-36 sm:h-36 transform -rotate-90" viewBox="0 0 130 130">
+        <div className="flex items-center gap-3.5 sm:gap-6 shrink-0 w-full sm:w-auto justify-center sm:justify-start">
+          <div className="relative w-24 h-24 sm:w-36 sm:h-36 flex items-center justify-center shrink-0">
+            <svg className="w-24 h-24 sm:w-36 sm:h-36 transform -rotate-90" viewBox="0 0 130 130">
               <circle
                 cx="65"
                 cy="65"
@@ -102,33 +102,35 @@ export const OTShareCard: React.FC<OTShareCardProps> = ({
 
             {/* Center Summary */}
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                 OT รวม
               </span>
-              <span className="text-xl sm:text-2xl font-black text-slate-800 dark:text-white">
+              <span className="text-lg sm:text-2xl font-black text-slate-800 dark:text-white leading-tight tabular-nums">
                 {summary.totalOtHours}
               </span>
-              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+              <span className="text-[9px] sm:text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                 ชั่วโมง
               </span>
             </div>
           </div>
 
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
-                <PieChart className="w-4 h-4" />
+          <div className="min-w-0 flex-1 sm:flex-initial">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <span className="p-1 sm:p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 shrink-0">
+                <PieChart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </span>
-              <h4 className="text-sm sm:text-base font-bold text-slate-800 dark:text-white">
+              <h4 className="text-[13px] sm:text-base font-bold text-slate-800 dark:text-white whitespace-nowrap truncate">
                 สัดส่วนโอที (OT Share)
               </h4>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-[200px] sm:max-w-xs">
-              สรุปอัตราการทำงานล่วงเวลาแยกตามเรทตัวคูณประจำงวดนี้
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1 whitespace-nowrap truncate">
+              สรุปชั่วโมงและรายได้ OT แยกตามเรท
             </p>
-            <div className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">
-              <Clock className="w-3.5 h-3.5 text-indigo-500" />
-              <span>เรทฐาน OT: {formatMoney(summary.hourlyRate)}/ชม.</span>
+            <div className="mt-2 inline-flex items-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 sm:px-2.5 py-1 rounded-lg whitespace-nowrap max-w-full">
+              <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-indigo-500 shrink-0" />
+              <span className="whitespace-nowrap tabular-nums">
+                เรทฐาน OT: {formatMoney(summary.hourlyRate)}/ชม.
+              </span>
             </div>
           </div>
         </div>
