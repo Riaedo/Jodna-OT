@@ -89,7 +89,7 @@ service cloud.firestore {
     function isValidPaySlip(data, userId) {
       return data.keys().hasAll(['id', 'userId', 'cycleKey', 'payPeriodLabel', 'imageDataUrl', 'createdAt']) &&
         data.keys().hasOnly([
-          'id', 'userId', 'cycleKey', 'payPeriodLabel', 'imageDataUrl', 'createdAt',
+          'id', 'userId', 'cycleKey', 'payPeriodLabel', 'slipType', 'imageDataUrl', 'createdAt',
           'updatedAt', 'fileName', 'mimeType', 'fileSizeBytes', 'downloadCount', 'lastDownloadedAt',
           'paymentDate', 'bankName', 'netAmount', 'grossIncome', 'totalDeductions', 'earnings', 'deductions', 'ocrExtracted', 'note',
           'baseSalary', 'netIncome', 'incomeTax', 'socialSecurity'
@@ -104,6 +104,7 @@ service cloud.firestore {
         data.payPeriodLabel is string &&
         data.payPeriodLabel.size() > 0 &&
         data.payPeriodLabel.size() <= 120 &&
+        (!('slipType' in data) || (data.slipType is string && data.slipType.size() <= 16 && (data.slipType == 'regular' || data.slipType == 'bonus'))) &&
         data.imageDataUrl is string &&
         data.imageDataUrl.size() > 0 &&
         data.imageDataUrl.size() <= 850000 &&

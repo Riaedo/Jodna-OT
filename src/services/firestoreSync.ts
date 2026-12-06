@@ -657,6 +657,7 @@ export async function saveUserPaySlip(userId: string, slip: PaySlipAttachment): 
       userId,
       cycleKey,
       payPeriodLabel,
+      slipType: slip.slipType === 'bonus' ? 'bonus' : 'regular',
       imageDataUrl: String(slip.imageDataUrl || ''),
       createdAt: String(slip.createdAt || nowIso).slice(0, 40),
     };

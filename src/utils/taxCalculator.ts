@@ -663,6 +663,8 @@ export function calculateAnnualTaxPlan(params: {
 export interface PaySlipAnnualSyncSummary {
   year: number;
   rawSlipCount: number;
+  regularSlipCount: number;
+  bonusSlipCount: number;
   uniqueCycleCount: number;
   cycleTaxUpdates: Record<string, number>;
   slipsWithTaxCount: number;
@@ -671,11 +673,102 @@ export interface PaySlipAnnualSyncSummary {
   totalSocialSecurityFromSlips: number;
   ssoAnnualCap: number;
   cappedSocialSecurityFromSlips: number;
+  totalBonusIncomeFromSlips: number;
 }
 
 /**
- * Aggregates pay slips for a given tax year (picking the latest slip per cycleKey)
- * to extract monthly withholding tax (`incomeTax`) and annual social security (`socialSecurity`).
+ * Normalizes a slip's type, defaulting legacy slips without `slipType` to `'regular'`.
+ */
+export function getNormalizedSlipType(slip: Pick<PaySlipAttachment, 'slipType'>): 'regular' | 'bonus' {
+  return slip.slipType === 'bonus' ? 'bonus' : 'regular';
+}
+
+/**
+ * Extracts gross assessable income from a bonus pay slip:
+ * uses `baseSalary` when > 0, otherwise falls back to `netIncome + incomeTax`.
+ */
+export function getBonusSlipIncome(slip: PaySlipAttachment): number {
+  if (typeof slip.baseSalary === 'number' && Number.isFinite(slip.baseSalary) && slip.baseSalary > 0) {
+    return round2(slip.baseSalary);
+  }
+  const net =
+    typeof slip.netIncome === 'number' && Number.isFinite(slip.netIncome) && slip.netIncome > 0
+      ? slip.netIncome
+      : 0;
+  const tax =
+    typeof slip.incomeTax === 'number' && Number.isFinite(slip.incomeTax) && slip.incomeTax > 0
+      ? slip.incomeTax
+      : 0;
+  return round2(net + tax);
+}
+
+/**
+ * Computes combined monthly withholding tax (`INCOME_TAX`) for a single cycleKey by summing
+ * the latest regular slip (if any) plus all bonus slips in that same month.
+ */
+export function computeCycleCombinedTaxFromSlips(
+  paySlips: PaySlipAttachment[],
+  cycleKey: string
+): {
+  totalTax: number;
+  hasTax: boolean;
+  regularTax: number;
+  bonusTax: number;
+  bonusCount: number;
+} {
+  const cleanKey = (cycleKey || '').trim();
+  const matching = paySlips.filter((s) => (s.cycleKey || '').trim() === cleanKey);
+
+  const regularSlips = matching
+    .filter((s) => getNormalizedSlipType(s) === 'regular')
+    .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
+
+  const bonusSlips = matching.filter((s) => getNormalizedSlipType(s) === 'bonus');
+
+  let hasTax = false;
+  let regularTax = 0;
+  let bonusTax = 0;
+
+  const latestRegular = regularSlips[0];
+  if (
+    latestRegular &&
+    typeof latestRegular.incomeTax === 'number' &&
+    Number.isFinite(latestRegular.incomeTax) &&
+    latestRegular.incomeTax >= 0
+  ) {
+    regularTax = round2(latestRegular.incomeTax);
+    hasTax = true;
+  }
+
+  for (const bonusSlip of bonusSlips) {
+    if (
+      typeof bonusSlip.incomeTax === 'number' &&
+      Number.isFinite(bonusSlip.incomeTax) &&
+      bonusSlip.incomeTax >= 0
+    ) {
+      bonusTax = round2(bonusTax + round2(bonusSlip.incomeTax));
+      hasTax = true;
+    }
+  }
+
+  return {
+    totalTax: round2(regularTax + bonusTax),
+    hasTax,
+    regularTax,
+    bonusTax,
+    bonusCount: bonusSlips.length,
+  };
+}
+
+/**
+ * Aggregates pay slips for a given tax year, keeping `regular` and `bonus` slips separate:
+ * - Deduplicates `regular` slips by `cycleKey` (latest wins per month) so a bonus slip with SSO = 0
+ *   never overwrites a regular monthly slip.
+ * - Counts `slipsWithSsoCount` strictly as unique months with SSO > 0, and caps total SSO at the
+ *   year's legal limit (`getAnnualSocialSecurityCap(year)`).
+ * - Sums monthly withholding tax (`incomeTax`) from BOTH the latest regular slip and any bonus
+ *   slip(s) in the same `cycleKey`.
+ * - Aggregates bonus slip gross income (`baseSalary > 0 ? baseSalary : netIncome + incomeTax`).
  */
 export function aggregateYearPaySlipsForTaxSync(
   paySlips: PaySlipAttachment[],
@@ -689,18 +782,29 @@ export function aggregateYearPaySlipsForTaxSync(
     return /^\d{4}-\d{2}$/.test(ck) && m >= 1 && m <= 12;
   });
 
-  // Sort newest first by updatedAt/createdAt so latest uploaded/edited slip wins per month
+  // Sort newest first by updatedAt/createdAt so latest uploaded/edited regular slip wins per month
   const sortedNewestFirst = [...matching].sort((a, b) => {
     const bTime = b.updatedAt || b.createdAt || '';
     const aTime = a.updatedAt || a.createdAt || '';
     return bTime.localeCompare(aTime);
   });
 
-  const latestByCycle = new Map<string, PaySlipAttachment>();
+  const latestRegularByCycle = new Map<string, PaySlipAttachment>();
+  const bonusSlipsByCycle = new Map<string, PaySlipAttachment[]>();
+  const allBonusSlips: PaySlipAttachment[] = [];
+  const allCycleKeys = new Set<string>();
+
   for (const slip of sortedNewestFirst) {
     const ck = slip.cycleKey.trim();
-    if (!latestByCycle.has(ck)) {
-      latestByCycle.set(ck, slip);
+    allCycleKeys.add(ck);
+
+    if (getNormalizedSlipType(slip) === 'bonus') {
+      allBonusSlips.push(slip);
+      const list = bonusSlipsByCycle.get(ck) || [];
+      list.push(slip);
+      bonusSlipsByCycle.set(ck, list);
+    } else if (!latestRegularByCycle.has(ck)) {
+      latestRegularByCycle.set(ck, slip);
     }
   }
 
@@ -710,35 +814,77 @@ export function aggregateYearPaySlipsForTaxSync(
   let slipsWithSsoCount = 0;
   let totalSocialSecurityFromSlips = 0;
 
-  for (const [ck, slip] of latestByCycle.entries()) {
-    if (
-      typeof slip.incomeTax === 'number' &&
-      Number.isFinite(slip.incomeTax) &&
-      slip.incomeTax >= 0
-    ) {
-      const cleanTax = round2(slip.incomeTax);
-      cycleTaxUpdates[ck] = cleanTax;
-      slipsWithTaxCount += 1;
-      totalTaxFromSlips = round2(totalTaxFromSlips + cleanTax);
+  const sortedCycles = Array.from(allCycleKeys).sort((a, b) => a.localeCompare(b));
+
+  for (const ck of sortedCycles) {
+    const regularSlip = latestRegularByCycle.get(ck);
+    const cycleBonusSlips = bonusSlipsByCycle.get(ck) || [];
+
+    let monthHasTax = false;
+    let monthTax = 0;
+    let monthSso = 0;
+
+    if (regularSlip) {
+      if (
+        typeof regularSlip.incomeTax === 'number' &&
+        Number.isFinite(regularSlip.incomeTax) &&
+        regularSlip.incomeTax >= 0
+      ) {
+        monthTax = round2(monthTax + round2(regularSlip.incomeTax));
+        monthHasTax = true;
+      }
+
+      if (
+        typeof regularSlip.socialSecurity === 'number' &&
+        Number.isFinite(regularSlip.socialSecurity) &&
+        regularSlip.socialSecurity > 0
+      ) {
+        monthSso = round2(monthSso + round2(regularSlip.socialSecurity));
+      }
     }
 
-    if (
-      typeof slip.socialSecurity === 'number' &&
-      Number.isFinite(slip.socialSecurity) &&
-      slip.socialSecurity >= 0
-    ) {
-      const cleanSso = round2(slip.socialSecurity);
+    for (const bonusSlip of cycleBonusSlips) {
+      if (
+        typeof bonusSlip.incomeTax === 'number' &&
+        Number.isFinite(bonusSlip.incomeTax) &&
+        bonusSlip.incomeTax >= 0
+      ) {
+        monthTax = round2(monthTax + round2(bonusSlip.incomeTax));
+        monthHasTax = true;
+      }
+
+      if (
+        typeof bonusSlip.socialSecurity === 'number' &&
+        Number.isFinite(bonusSlip.socialSecurity) &&
+        bonusSlip.socialSecurity > 0
+      ) {
+        monthSso = round2(monthSso + round2(bonusSlip.socialSecurity));
+      }
+    }
+
+    if (monthHasTax) {
+      cycleTaxUpdates[ck] = round2(monthTax);
+      slipsWithTaxCount += 1;
+      totalTaxFromSlips = round2(totalTaxFromSlips + round2(monthTax));
+    }
+
+    if (monthSso > 0) {
       slipsWithSsoCount += 1;
-      totalSocialSecurityFromSlips = round2(totalSocialSecurityFromSlips + cleanSso);
+      totalSocialSecurityFromSlips = round2(totalSocialSecurityFromSlips + monthSso);
     }
   }
 
+  const totalBonusIncomeFromSlips = round2(
+    allBonusSlips.reduce((sum, slip) => sum + getBonusSlipIncome(slip), 0)
+  );
   const ssoAnnualCap = getAnnualSocialSecurityCap(year);
 
   return {
     year,
     rawSlipCount: matching.length,
-    uniqueCycleCount: latestByCycle.size,
+    regularSlipCount: latestRegularByCycle.size,
+    bonusSlipCount: allBonusSlips.length,
+    uniqueCycleCount: allCycleKeys.size,
     cycleTaxUpdates,
     slipsWithTaxCount,
     totalTaxFromSlips,
@@ -746,6 +892,8 @@ export function aggregateYearPaySlipsForTaxSync(
     totalSocialSecurityFromSlips,
     ssoAnnualCap,
     cappedSocialSecurityFromSlips: round2(Math.min(totalSocialSecurityFromSlips, ssoAnnualCap)),
+    totalBonusIncomeFromSlips,
   };
 }
+
 

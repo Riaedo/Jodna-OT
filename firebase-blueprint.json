@@ -357,6 +357,12 @@
           "description": "Display label for the slip cycle month",
           "maxLength": 120
         },
+        "slipType": {
+          "type": "string",
+          "description": "Pay slip category (regular monthly salary or bonus)",
+          "enum": ["regular", "bonus"],
+          "maxLength": 16
+        },
         "imageDataUrl": {
           "type": "string",
           "description": "Compressed base64 JPEG data URL",

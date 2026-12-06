@@ -204,11 +204,14 @@ export interface SalaryIncrementRecord {
   effectiveYear?: number; // ปี ค.ศ. หรือ พ.ศ.
 }
 
+export type PaySlipType = 'regular' | 'bonus';
+
 export interface PaySlipAttachment {
   id: string;
   userId?: string;
   cycleKey: string; // e.g. '2026-11'
   payPeriodLabel: string; // e.g. 'รอบเดือน พฤศจิกายน 2026'
+  slipType?: PaySlipType; // 'regular' (เงินเดือนปกติ) | 'bonus' (สลิปโบนัส)
   imageDataUrl: string; // Compressed JPEG data URL
   baseSalary?: number; // รายได้ / เงินเดือน (ACT_BASE_SALARY)
   netIncome?: number; // รายรับสุทธิ (ACT_INCOME)

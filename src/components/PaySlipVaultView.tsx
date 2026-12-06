@@ -10,6 +10,7 @@ import {
   FileDown,
   FileImage,
   FileText,
+  Gift,
   Loader2,
   Pencil,
   Plus,
@@ -25,6 +26,7 @@ import {
 import {
   DailyRecord,
   PaySlipAttachment,
+  PaySlipType,
   PayrollSettings,
   SalaryIncrementRecord,
 } from '../types/overtime';
@@ -33,6 +35,10 @@ import {
   createCycleRecords,
   getEffectiveSalaryForCycle,
 } from '../utils/calculator';
+import {
+  computeCycleCombinedTaxFromSlips,
+  getNormalizedSlipType,
+} from '../utils/taxCalculator';
 import { compressPaySlipImage } from '../utils/imageCompression';
 import {
   detectCycleKeyFromFileName,
@@ -123,6 +129,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [editingSlip, setEditingSlip] = useState<PaySlipAttachment | null>(null);
   const [cycleKeyInput, setCycleKeyInput] = useState(() => getDefaultCycleKey(currentCycleKey));
+  const [slipTypeInput, setSlipTypeInput] = useState<PaySlipType>('regular');
   const [duplicateMode, setDuplicateMode] = useState<'replace' | 'add_new'>('replace');
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
   const [imageFileName, setImageFileName] = useState('');
@@ -166,35 +173,53 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
       .sort((a, b) => {
         const cycleCmp = (b.cycleKey || '').localeCompare(a.cycleKey || '');
         if (cycleCmp !== 0) return cycleCmp;
+        const typeCmp = getNormalizedSlipType(b).localeCompare(getNormalizedSlipType(a));
+        if (typeCmp !== 0) return typeCmp;
         return (b.createdAt || '').localeCompare(a.createdAt || '');
       })
       .filter((s) => {
         if (cycleFilter !== 'all' && s.cycleKey !== cycleFilter) return false;
         if (!q) return true;
         const periodLabel = s.payPeriodLabel || formatPayPeriodThaiLabel(s.cycleKey);
+        const typeKeywords = getNormalizedSlipType(s) === 'bonus' ? 'โบนัส bonus' : 'เงินเดือนปกติ regular';
         return (
           (s.cycleKey || '').toLowerCase().includes(q) ||
           periodLabel.toLowerCase().includes(q) ||
-          formatCycleKeyToMonthYear(s.cycleKey).toLowerCase().includes(q)
+          formatCycleKeyToMonthYear(s.cycleKey).toLowerCase().includes(q) ||
+          typeKeywords.includes(q)
         );
       });
   }, [paySlips, cycleFilter, searchQuery]);
 
-  // Existing slips matching the currently selected cycleKey when adding a new slip
+  // Existing slips matching BOTH (cycleKey + slipType) when adding a new slip
   const existingSlipsForCycle = useMemo(() => {
     if (editingSlip) return [];
     const cleanCycleKey = cycleKeyInput.trim();
     if (!/^\d{4}-\d{2}$/.test(cleanCycleKey)) return [];
     return paySlips
-      .filter((s) => s.cycleKey === cleanCycleKey)
+      .filter((s) => s.cycleKey === cleanCycleKey && getNormalizedSlipType(s) === slipTypeInput)
       .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
-  }, [editingSlip, cycleKeyInput, paySlips]);
+  }, [editingSlip, cycleKeyInput, slipTypeInput, paySlips]);
 
   const primaryExistingSlipForCycle = existingSlipsForCycle[0] || null;
+
+  // Map of combined monthly tax per cycleKey (latest regular + all bonus slips in that month)
+  const combinedTaxByCycle = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof computeCycleCombinedTaxFromSlips>>();
+    const uniqueCycles = new Set<string>();
+    paySlips.forEach((s) => {
+      if (s.cycleKey) uniqueCycles.add(s.cycleKey.trim());
+    });
+    uniqueCycles.forEach((ck) => {
+      map.set(ck, computeCycleCombinedTaxFromSlips(paySlips, ck));
+    });
+    return map;
+  }, [paySlips]);
 
   const openUploadModal = () => {
     setEditingSlip(null);
     setCycleKeyInput(getDefaultCycleKey(currentCycleKey));
+    setSlipTypeInput('regular');
     setDuplicateMode('replace');
     setImagePreviewUrl('');
     setImageFileName('');
@@ -218,6 +243,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
   const openEditModal = (slip: PaySlipAttachment) => {
     setEditingSlip(slip);
     setCycleKeyInput(getDefaultCycleKey(slip.cycleKey));
+    setSlipTypeInput(getNormalizedSlipType(slip));
     setDuplicateMode('replace');
     setImagePreviewUrl(slip.imageDataUrl || '');
     setImageFileName(slip.fileName || '');
@@ -386,6 +412,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
           `slip_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         cycleKey: cleanCycleKey,
         payPeriodLabel: formatPayPeriodThaiLabel(cleanCycleKey),
+        slipType: slipTypeInput,
         imageDataUrl: imagePreviewUrl,
         ...(parsedBaseSalary !== undefined ? { baseSalary: parsedBaseSalary } : {}),
         ...(parsedNetIncome !== undefined ? { netIncome: parsedNetIncome } : {}),
@@ -408,26 +435,39 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
         setPreviewSlip(slipPayload);
       }
 
+      // Compute combined monthly withholding tax (latest regular + all bonus slips in this month)
+      const nextSlips = [
+        ...paySlips.filter((s) => s.id !== slipPayload.id),
+        slipPayload,
+      ];
+      const combinedTaxInfo = computeCycleCombinedTaxFromSlips(nextSlips, cleanCycleKey);
+      const slipKindText = slipTypeInput === 'bonus' ? 'สลิปโบนัส' : 'สลิปเงินเดือน';
+
       const shouldSyncTax =
         autoSyncTaxOnSave &&
         onUpdateCycleTax &&
+        combinedTaxInfo.hasTax &&
         parsedIncomeTax !== undefined &&
-        (parsedIncomeTax > 0 || Boolean(targetToOverwrite));
+        (combinedTaxInfo.totalTax > 0 || Boolean(targetToOverwrite));
 
-      if (shouldSyncTax && parsedIncomeTax !== undefined) {
-        await onUpdateCycleTax(cleanCycleKey, parsedIncomeTax, true);
+      if (shouldSyncTax) {
+        await onUpdateCycleTax(cleanCycleKey, combinedTaxInfo.totalTax, true);
         if (onNotify) {
+          const combinedSuffix =
+            combinedTaxInfo.bonusCount > 0 && combinedTaxInfo.regularTax > 0 && combinedTaxInfo.bonusTax > 0
+              ? ' (รวมสลิปปกติ + โบนัส)'
+              : '';
           onNotify(
             `${
-              targetToOverwrite ? 'อัปเดตสลิป' : 'บันทึกสลิป'
-            }และซิงค์ภาษีหัก ณ ที่จ่ายรอบ ${cleanCycleKey} (${formatMoney(parsedIncomeTax)}) เรียบร้อยแล้ว`
+              targetToOverwrite ? `อัปเดต${slipKindText}` : `บันทึก${slipKindText}`
+            }และซิงค์ภาษีหัก ณ ที่จ่ายรอบ ${cleanCycleKey} (${formatMoney(combinedTaxInfo.totalTax)})${combinedSuffix} เรียบร้อยแล้ว`
           );
         }
       } else if (onNotify) {
         onNotify(
           targetToOverwrite
-            ? `บันทึกการแก้ไขสลิปรอบ ${cleanCycleKey} เรียบร้อยแล้ว`
-            : `บันทึกสลิปรอบ ${cleanCycleKey} เรียบร้อยแล้ว`
+            ? `บันทึกการแก้ไข${slipKindText}รอบ ${cleanCycleKey} เรียบร้อยแล้ว`
+            : `บันทึก${slipKindText}รอบ ${cleanCycleKey} เรียบร้อยแล้ว`
         );
       }
 
@@ -441,16 +481,19 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
 
   const handleSyncSingleSlipTax = async (slip: PaySlipAttachment) => {
     if (!onUpdateCycleTax || syncingTaxSlipId) return;
-    if (typeof slip.incomeTax !== 'number' || !Number.isFinite(slip.incomeTax) || slip.incomeTax < 0) {
-      return;
-    }
-    const cleanTax = Math.round(slip.incomeTax * 100) / 100;
+    const combinedInfo = computeCycleCombinedTaxFromSlips(paySlips, slip.cycleKey);
+    if (!combinedInfo.hasTax) return;
+    const cleanTax = combinedInfo.totalTax;
     setSyncingTaxSlipId(slip.id);
     try {
       await onUpdateCycleTax(slip.cycleKey, cleanTax, true);
       if (onNotify) {
+        const combinedSuffix =
+          combinedInfo.bonusCount > 0 && combinedInfo.regularTax > 0 && combinedInfo.bonusTax > 0
+            ? ' (รวมสลิปปกติ + โบนัส)'
+            : '';
         onNotify(
-          `ซิงค์ภาษีหัก ณ ที่จ่ายรอบ ${slip.cycleKey} (${formatMoney(cleanTax)}) เข้าสู่ระบบภาษีประจำปีแล้ว`
+          `ซิงค์ภาษีหัก ณ ที่จ่ายรอบ ${slip.cycleKey} (${formatMoney(cleanTax)})${combinedSuffix} เข้าสู่ระบบภาษีประจำปีแล้ว`
         );
       }
     } catch (err: any) {
@@ -629,7 +672,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ค้นหาตามรอบเดือน (เช่น พฤศจิกายน, 2026-11)..."
+              placeholder="ค้นหาตามรอบเดือนหรือประเภท (เช่น มกราคม, 2026-01, โบนัส)..."
               className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
             />
           </div>
@@ -729,10 +772,12 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                 {filteredSlips.map((slip, index) => {
                   const isPdfBusy = generatingPdfId === slip.id;
+                  const isBonusSlip = getNormalizedSlipType(slip) === 'bonus';
                   const periodTitle = slip.payPeriodLabel || formatPayPeriodThaiLabel(slip.cycleKey);
                   const monthYearCode = formatCycleKeyToMonthYear(slip.cycleKey);
                   const sizeText = formatFileSize(slip.fileSizeBytes);
                   const isPdfSource = (slip.fileName || '').toLowerCase().endsWith('.pdf');
+                  const cycleTaxInfo = combinedTaxByCycle.get(slip.cycleKey.trim());
 
                   return (
                     <tr
@@ -762,8 +807,16 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
 
                       {/* Cycle Month/Year */}
                       <td className="py-3 px-3">
-                        <div className="font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                          {periodTitle}
+                        <div className="flex items-center gap-1.5 whitespace-nowrap">
+                          <span className="font-semibold text-slate-900 dark:text-white">
+                            {periodTitle}
+                          </span>
+                          {isBonusSlip && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 border border-amber-300/80 dark:border-amber-700/70 text-amber-800 dark:text-amber-300 text-[10px] font-bold leading-none">
+                              <Gift className="w-2.5 h-2.5 shrink-0" />
+                              <span>โบนัส</span>
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5 font-mono tabular-nums whitespace-nowrap">
                           <span>{monthYearCode}</span>
@@ -793,12 +846,19 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                           {typeof slip.incomeTax === 'number' ? formatMoney(slip.incomeTax) : '-'}
                         </div>
                         {typeof slip.incomeTax === 'number' && slip.incomeTax > 0 && (() => {
+                          const expectedCycleTax = cycleTaxInfo?.hasTax
+                            ? cycleTaxInfo.totalTax
+                            : Math.round(slip.incomeTax * 100) / 100;
                           const recordedTax = Math.round((Number(cycleTaxes[slip.cycleKey]) || 0) * 100) / 100;
-                          const isMatched = Math.abs(Math.round((slip.incomeTax - recordedTax) * 100) / 100) < 0.01;
+                          const isMatched = Math.abs(Math.round((expectedCycleTax - recordedTax) * 100) / 100) < 0.01;
                           if (isMatched) {
                             return (
                               <div
-                                title="ยอดภาษีหัก ณ ที่จ่ายในสลิปตรงกับระบบภาษีประจำปีแล้ว"
+                                title={
+                                  cycleTaxInfo && cycleTaxInfo.bonusCount > 0 && cycleTaxInfo.regularTax > 0
+                                    ? `ยอดภาษีรวมรอบนี้ (${formatMoney(expectedCycleTax)}) ตรงกับระบบภาษีประจำปีแล้ว`
+                                    : 'ยอดภาษีหัก ณ ที่จ่ายในสลิปตรงกับระบบภาษีประจำปีแล้ว'
+                                }
                                 className="mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
                               >
                                 <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -813,7 +873,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                                   type="button"
                                   disabled={Boolean(syncingTaxSlipId)}
                                   onClick={() => handleSyncSingleSlipTax(slip)}
-                                  title={`คลิกเพื่อซิงค์ยอดภาษีเข้าสู่ระบบภาษีประจำปี (ยอดปัจจุบันในระบบภาษี: ${formatMoney(recordedTax)})`}
+                                  title={`คลิกเพื่อซิงค์ยอดภาษีรวมรอบนี้ (${formatMoney(expectedCycleTax)}) เข้าสู่ระบบภาษีประจำปี (ยอดปัจจุบันในระบบ: ${formatMoney(recordedTax)})`}
                                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-sky-200 dark:border-sky-800/70 bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60"
                                 >
                                   {syncingTaxSlipId === slip.id ? (
@@ -1121,8 +1181,63 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                 </div>
               )}
 
-              {/* Step 2: Cycle Month/Year Picker + Duplicate Cycle Choice */}
-              <div className="space-y-2.5">
+              {/* Step 2: Slip Type Segmented Toggle + Cycle Month/Year Picker + Duplicate Choice */}
+              <div className="space-y-3">
+                {/* Slip Type Segmented Control */}
+                <div>
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block mb-1.5">
+                    ประเภทสลิป (Slip Type)
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-label="ประเภทสลิป"
+                    className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={slipTypeInput === 'regular'}
+                      onClick={() => {
+                        setSlipTypeInput('regular');
+                        setDuplicateMode('replace');
+                        setAutoFillNotice(null);
+                      }}
+                      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                        slipTypeInput === 'regular'
+                          ? 'bg-white dark:bg-slate-900 text-cyan-700 dark:text-cyan-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>สลิปเงินเดือนปกติ</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={slipTypeInput === 'bonus'}
+                      onClick={() => {
+                        setSlipTypeInput('bonus');
+                        setDuplicateMode('replace');
+                        setAutoFillNotice(null);
+                      }}
+                      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                        slipTypeInput === 'bonus'
+                          ? 'bg-amber-500 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <Gift className="w-3.5 h-3.5 shrink-0" />
+                      <span>สลิปโบนัส</span>
+                    </button>
+                  </div>
+                  {slipTypeInput === 'bonus' && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1.5">
+                      บันทึกแยกจากสลิปเงินเดือนปกติในเดือนเดียวกันได้โดยไม่ทับกัน และระบบจะรวมยอดโบนัสกับภาษีหัก ณ ที่จ่ายเข้าแผนภาษีประจำปีให้อัตโนมัติ
+                    </p>
+                  )}
+                </div>
+
                 <div>
                   <label
                     htmlFor="payslip-cycle-input"
@@ -1151,21 +1266,27 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                     <span className="font-mono text-[11px]">
                       ({formatCycleMonthYearThai(cycleKeyInput)})
                     </span>
+                    {slipTypeInput === 'bonus' && (
+                      <span className="ml-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                        โบนัส
+                      </span>
+                    )}
                   </p>
                 </div>
 
-                {/* Duplicate Cycle Warning & Choice (only in Add mode) */}
+                {/* Duplicate (Cycle + SlipType) Warning & Choice (only in Add mode) */}
                 {!editingSlip && primaryExistingSlipForCycle && (
                   <div className="p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 space-y-2.5">
                     <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-200">
                       <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                       <div>
                         <span className="font-semibold">
-                          พบบันทึกสลิปของ {formatPayPeriodThaiLabel(cycleKeyInput)} อยู่แล้ว (
+                          พบบันทึก{slipTypeInput === 'bonus' ? 'สลิปโบนัส' : 'สลิปเงินเดือนปกติ'}ของ{' '}
+                          {formatPayPeriodThaiLabel(cycleKeyInput)} อยู่แล้ว (
                           {existingSlipsForCycle.length} ใบ)
                         </span>
                         <p className="text-[11px] text-amber-700/90 dark:text-amber-300/90 mt-0.5">
-                          คุณต้องการบันทึกทับสลิปเดิมของเดือนนี้ หรือบันทึกเพิ่มเป็นอีกใบ?
+                          คุณต้องการบันทึกทับสลิปเดิมประเภทนี้ของเดือนนี้ หรือบันทึกเพิ่มเป็นอีกใบ?
                         </p>
                       </div>
                     </div>
@@ -1217,11 +1338,13 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                       ข้อมูลตัวเลขหลัก 4 รายการ (บาท / THB)
                     </span>
                     <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                      กรอกตามสลิปจริง หรือกดดึงตัวเลขจากแอปแล้วปรับแก้ให้ตรง
+                      {slipTypeInput === 'bonus'
+                        ? 'กรอกยอดโบนัสก่อนหัก รายรับสุทธิ และภาษีหัก ณ ที่จ่ายตามสลิปโบนัสจริง'
+                        : 'กรอกตามสลิปจริง หรือกดดึงตัวเลขจากแอปแล้วปรับแก้ให้ตรง'}
                     </span>
                   </div>
 
-                  {settings && (
+                  {settings && slipTypeInput === 'regular' && (
                     <button
                       type="button"
                       onClick={handleAutoFillFromApp}
@@ -1246,7 +1369,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                       htmlFor="payslip-base-salary"
                       className="text-xs font-medium text-slate-600 dark:text-slate-300 block"
                     >
-                      1. รายได้ / เงินเดือน{' '}
+                      {slipTypeInput === 'bonus' ? '1. ยอดโบนัสก่อนหัก ' : '1. รายได้ / เงินเดือน '}
                       <span className="font-mono text-[10px] text-slate-400">(ACT_BASE_SALARY)</span>
                     </label>
                     <input
@@ -1348,10 +1471,37 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                         {(() => {
                           const previewTax = parseOptionalNonNegAmount(incomeTaxInput);
-                          if (previewTax !== undefined && (previewTax > 0 || isOverwriteMode)) {
-                            return `เมื่อกดบันทึก จะอัปเดตยอดภาษีรอบ ${cycleKeyInput} เป็น ${formatMoney(previewTax)} ให้อัตโนมัติ`;
+                          const targetOverwriteId =
+                            editingSlip?.id ||
+                            (duplicateMode === 'replace' ? primaryExistingSlipForCycle?.id : undefined);
+                          const simulatedSlip: PaySlipAttachment = {
+                            id: targetOverwriteId || '__preview__',
+                            cycleKey: cycleKeyInput.trim(),
+                            payPeriodLabel: formatPayPeriodThaiLabel(cycleKeyInput.trim()),
+                            slipType: slipTypeInput,
+                            imageDataUrl: imagePreviewUrl || 'preview',
+                            ...(previewTax !== undefined ? { incomeTax: previewTax } : {}),
+                            createdAt: '9999-12-31T23:59:59.999Z',
+                            updatedAt: '9999-12-31T23:59:59.999Z',
+                          };
+                          const simulatedList = [
+                            ...paySlips.filter((s) => s.id !== simulatedSlip.id),
+                            simulatedSlip,
+                          ];
+                          const previewCombined = computeCycleCombinedTaxFromSlips(
+                            simulatedList,
+                            cycleKeyInput.trim()
+                          );
+                          if (previewTax !== undefined && previewCombined.hasTax && (previewCombined.totalTax > 0 || isOverwriteMode)) {
+                            const hasBoth =
+                              previewCombined.bonusCount > 0 &&
+                              previewCombined.regularTax > 0 &&
+                              previewCombined.bonusTax > 0;
+                            return hasBoth
+                              ? `เมื่อกดบันทึก จะอัปเดตยอดภาษีรวมรอบ ${cycleKeyInput} เป็น ${formatMoney(previewCombined.totalTax)} (ปกติ ${formatMoney(previewCombined.regularTax)} + โบนัส ${formatMoney(previewCombined.bonusTax)})`
+                              : `เมื่อกดบันทึก จะอัปเดตยอดภาษีรอบ ${cycleKeyInput} เป็น ${formatMoney(previewCombined.totalTax)} ให้อัตโนมัติ`;
                           }
-                          return 'ระบบจะอัปเดตยอดภาษีหัก ณ ที่จ่ายของรอบเดือนนี้ให้อัตโนมัติเมื่อมียอดมากกว่า 0 บาท';
+                          return 'ระบบจะอัปเดตยอดภาษีหัก ณ ที่จ่ายของรอบเดือนนี้ให้อัตโนมัติ (และรวมยอดสลิปปกติกับโบนัสให้อัตโนมัติหากอยู่เดือนเดียวกัน)';
                         })()}
                       </p>
                     </div>
@@ -1407,9 +1557,17 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
             {/* Lightbox Toolbar */}
             <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800">
               <div className="min-w-0">
-                <h4 className="text-sm font-bold truncate">
-                  {previewSlip.payPeriodLabel || formatPayPeriodThaiLabel(previewSlip.cycleKey)}
-                </h4>
+                <div className="flex items-center gap-2 min-w-0">
+                  <h4 className="text-sm font-bold truncate">
+                    {previewSlip.payPeriodLabel || formatPayPeriodThaiLabel(previewSlip.cycleKey)}
+                  </h4>
+                  {getNormalizedSlipType(previewSlip) === 'bonus' && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[10px] font-bold leading-none shrink-0">
+                      <Gift className="w-2.5 h-2.5 shrink-0" />
+                      <span>โบนัส</span>
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-slate-400 font-mono tabular-nums truncate">
                   บันทึกเมื่อ {formatSavedDateTime(previewSlip.createdAt)}
                 </p>

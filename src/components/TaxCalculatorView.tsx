@@ -274,11 +274,20 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
     yearSlipSync.slipsWithSsoCount > 0 &&
     Math.abs(round2(taxPlan.effectiveSocialSecurity - yearSlipSync.cappedSocialSecurityFromSlips)) >= 0.01;
 
+  const bonusDiffersFromSlips =
+    yearSlipSync.bonusSlipCount > 0 &&
+    Math.abs(round2((draftConfig.otherIncomeBonus || 0) - yearSlipSync.totalBonusIncomeFromSlips)) >= 0.01;
+
   const hasAnySlipSyncData =
-    yearSlipSync.slipsWithTaxCount > 0 || yearSlipSync.slipsWithSsoCount > 0;
+    yearSlipSync.slipsWithTaxCount > 0 ||
+    yearSlipSync.slipsWithSsoCount > 0 ||
+    yearSlipSync.bonusSlipCount > 0;
 
   const isAllSyncedWithSlips =
-    hasAnySlipSyncData && taxOutOfSyncCount === 0 && !ssoDiffersFromSlips;
+    hasAnySlipSyncData &&
+    taxOutOfSyncCount === 0 &&
+    !ssoDiffersFromSlips &&
+    !bonusDiffersFromSlips;
 
   const handleSyncFromPaySlipVault = async () => {
     if (isSyncingFromSlips) return;
@@ -287,7 +296,7 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
         onNotify(
           yearSlipSync.rawSlipCount === 0
             ? `ไม่พบสลิปเงินเดือนในปี ${selectedYear} ในคลังสลิป`
-            : `พบสลิปปี ${selectedYear} (${yearSlipSync.rawSlipCount} ใบ) แต่ยังไม่มีข้อมูลยอดภาษีหรือประกันสังคมที่บันทึกไว้`
+            : `พบสลิปปี ${selectedYear} (${yearSlipSync.rawSlipCount} ใบ) แต่ยังไม่มีข้อมูลยอดภาษี ประกันสังคม หรือโบนัสที่บันทึกไว้`
         );
       }
       return;
@@ -306,10 +315,15 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
         }
       }
 
-      if (yearSlipSync.slipsWithSsoCount > 0) {
+      if (yearSlipSync.slipsWithSsoCount > 0 || yearSlipSync.bonusSlipCount > 0) {
         const nextCfg: TaxDeductionConfig = {
           ...draftConfig,
-          socialSecurityOverride: yearSlipSync.cappedSocialSecurityFromSlips,
+          ...(yearSlipSync.slipsWithSsoCount > 0
+            ? { socialSecurityOverride: yearSlipSync.cappedSocialSecurityFromSlips }
+            : {}),
+          ...(yearSlipSync.bonusSlipCount > 0
+            ? { otherIncomeBonus: yearSlipSync.totalBonusIncomeFromSlips }
+            : {}),
         };
         setDraftConfig(nextCfg);
         setHasUnsavedChanges(false);
@@ -327,7 +341,12 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
         }
         if (yearSlipSync.slipsWithSsoCount > 0) {
           parts.push(
-            `ประกันสังคมสะสม ${formatMoney(yearSlipSync.cappedSocialSecurityFromSlips)}`
+            `ประกันสังคมสะสม ${yearSlipSync.slipsWithSsoCount} เดือน (${formatMoney(yearSlipSync.cappedSocialSecurityFromSlips)})`
+          );
+        }
+        if (yearSlipSync.bonusSlipCount > 0) {
+          parts.push(
+            `โบนัสจากสลิป ${yearSlipSync.bonusSlipCount} ใบ (${formatMoney(yearSlipSync.totalBonusIncomeFromSlips)})`
           );
         }
         onNotify(`ซิงค์ข้อมูลจากคลังสลิปปี ${selectedYear} สำเร็จ: ${parts.join(' · ')}`);
@@ -407,7 +426,7 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
             type="button"
             disabled={isSyncingFromSlips}
             onClick={handleSyncFromPaySlipVault}
-            title="ดึงยอดภาษีหัก ณ ที่จ่าย (INCOME_TAX) และประกันสังคม (INSU_DEDU) จากคลังสลิปเงินเดือนของปีนี้มาอัปเดตอัตโนมัติ"
+            title="ดึงยอดภาษีหัก ณ ที่จ่าย (INCOME_TAX), ประกันสังคม (INSU_DEDU) และรายได้โบนัสจากคลังสลิปของปีนี้มาอัปเดตอัตโนมัติ"
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
               isAllSyncedWithSlips
                 ? 'border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
@@ -424,7 +443,7 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
             <span>
               {isSyncingFromSlips
                 ? 'กำลังซิงค์จากคลังสลิป...'
-                : 'ดึงยอดภาษีและประกันสังคมจากคลังสลิปทั้งปี'}
+                : 'ดึงยอดจากคลังสลิปทั้งปี'}
             </span>
           </button>
 
@@ -597,7 +616,7 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
               <div>
                 <label
                   htmlFor="tax-bonus-input"
@@ -617,9 +636,35 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
                   }
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-semibold font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
                 />
+                {yearSlipSync.bonusSlipCount > 0 && (
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                    <span className="text-amber-700 dark:text-amber-300 font-mono tabular-nums">
+                      ยอดโบนัสจากสลิป ({yearSlipSync.bonusSlipCount} ใบ):{' '}
+                      {formatMoney(yearSlipSync.totalBonusIncomeFromSlips)}
+                    </span>
+                    {bonusDiffersFromSlips ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateDraft({
+                            otherIncomeBonus: yearSlipSync.totalBonusIncomeFromSlips,
+                          })
+                        }
+                        className="font-semibold text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                      >
+                        ใช้ยอดโบนัสจากสลิป
+                      </button>
+                    ) : (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-medium inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>ตรงกับสลิปแล้ว</span>
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                ระบบรวมฐานเงินเดือน ค่าโอที ค่ากะ เบี้ยขยัน และสวัสดิการจาก 12 รอบบิลให้อัตโนมัติแล้ว หากมีโบนัสหรือรายได้พิเศษเพิ่มเติมให้กรอกในช่องนี้
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed sm:pt-5">
+                ระบบรวมฐานเงินเดือน ค่าโอที ค่ากะ เบี้ยขยัน และสวัสดิการจาก 12 รอบบิลให้อัตโนมัติแล้ว หากมีสลิปโบนัสในคลังสามารถกดซิงค์เข้าช่องนี้ได้ทันที
               </p>
             </div>
           </div>
