@@ -184,7 +184,7 @@
         },
         "yearlyTaxDeductions": {
           "type": "object",
-          "description": "Annual tax deduction plans keyed by CE year"
+          "description": "Annual tax deduction and other income plans keyed by CE year, including otherIncomeBonus, otherIncomes (array of TaxOtherIncomeItem), and customStimulusItems"
         },
         "updatedAt": {
           "type": "string",
@@ -419,6 +419,32 @@
         }
       },
       "required": ["id", "userId", "cycleKey", "payPeriodLabel", "imageDataUrl", "createdAt"]
+    },
+    "TaxOtherIncomeItem": {
+      "title": "TaxOtherIncomeItem",
+      "description": "Custom other assessable income entry stored per tax year inside PayrollSettings.yearlyTaxDeductions[year].otherIncomes",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique entry identifier",
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "description": "Income label such as special bonus, freelance, or commission",
+          "maxLength": 120
+        },
+        "amount": {
+          "type": "number",
+          "description": "Assessable income amount in THB"
+        },
+        "withholdingTax": {
+          "type": "number",
+          "description": "Optional withholding tax already paid on this income in THB"
+        }
+      },
+      "required": ["id", "name", "amount"]
     }
   },
   "firestore": {

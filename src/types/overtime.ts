@@ -53,8 +53,16 @@ export interface CustomTaxStimulusItem {
   enabled: boolean;
 }
 
+export interface OtherTaxIncomeItem {
+  id: string;
+  name: string;
+  amount: number;
+  withholdingTax?: number;
+}
+
 export interface TaxDeductionConfig {
   otherIncomeBonus: number; // โบนัส / รายได้พิเศษอื่นทั้งปี
+  otherIncomes?: OtherTaxIncomeItem[]; // เงินได้ส่วนอื่นๆ แบบรายการอิสระพร้อมภาษีหัก ณ ที่จ่ายต่อปีภาษี
   personalDeduction?: number; // ค่าลดหย่อนส่วนตัว 60,000 บาท
   hasSpouse: boolean; // คู่สมรสไม่มีรายได้ (0 หรือ 60,000)
   childCountBefore2018: number; // บุตรคนแรก / เกิดก่อนปี 2561 (คนละ 30,000)

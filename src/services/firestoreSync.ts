@@ -357,21 +357,37 @@ export async function saveUserSettings(userId: string, settings: PayrollSettings
       Object.entries(settings.yearlyTaxDeductions).forEach(([yrKey, cfg]) => {
         if (!cfg || typeof cfg !== 'object') return;
         const cleanStimulus = Array.isArray(cfg.customStimulusItems)
-          ? cfg.customStimulusItems.map((item, idx) => {
+          ? cfg.customStimulusItems.slice(0, 50).map((item, idx) => {
               const entry: Record<string, any> = {
-                id: String(item?.id || `stim-${idx + 1}`),
-                name: String(item?.name || ''),
-                amount: Number(item?.amount) || 0,
+                id: String(item?.id || `stim-${idx + 1}`).slice(0, 64),
+                name: String(item?.name || '').slice(0, 120),
+                amount: Number(item?.amount) > 0 ? Math.round(Number(item.amount) * 100) / 100 : 0,
                 enabled: item?.enabled !== false,
               };
               if (item?.maxLimit !== undefined && item?.maxLimit !== null && Number(item.maxLimit) > 0) {
-                entry.maxLimit = Number(item.maxLimit);
+                entry.maxLimit = Math.round(Number(item.maxLimit) * 100) / 100;
+              }
+              return entry;
+            })
+          : [];
+        const cleanOtherIncomes = Array.isArray(cfg.otherIncomes)
+          ? cfg.otherIncomes.slice(0, 50).map((item, idx) => {
+              const rawAmt = Number(item?.amount);
+              const rawWht = Number(item?.withholdingTax);
+              const entry: Record<string, any> = {
+                id: String(item?.id || `inc-${idx + 1}`).slice(0, 64),
+                name: String(item?.name || '').slice(0, 120),
+                amount: Number.isFinite(rawAmt) && rawAmt > 0 ? Math.round(rawAmt * 100) / 100 : 0,
+              };
+              if (Number.isFinite(rawWht) && rawWht > 0) {
+                entry.withholdingTax = Math.round(rawWht * 100) / 100;
               }
               return entry;
             })
           : [];
         sanitizedTaxMap[Number(yrKey)] = {
           ...cfg,
+          otherIncomes: cleanOtherIncomes,
           disabledCareCount: Number(cfg.disabledCareCount) || 0,
           prenatalAndChildbirthExpense: Number(cfg.prenatalAndChildbirthExpense) || 0,
           pensionInsurance: Number(cfg.pensionInsurance) || 0,

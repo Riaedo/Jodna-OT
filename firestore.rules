@@ -39,7 +39,7 @@ service cloud.firestore {
         (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000));
     }
 
-    // Payroll settings validation
+    // Payroll settings validation (including per-year tax plans with otherIncomes)
     function isValidPayrollSettings(data, userId) {
       return data.keys().hasAll(['userId']) &&
         data.userId == userId &&
@@ -48,7 +48,10 @@ service cloud.firestore {
         (!('baseSalary' in data) || data.baseSalary is number) &&
         (!('appName' in data) || (data.appName is string && data.appName.size() <= 100)) &&
         (!('employeeName' in data) || (data.employeeName is string && data.employeeName.size() <= 100)) &&
-        (!('workStartDate' in data) || (data.workStartDate is string && data.workStartDate.size() <= 10));
+        (!('workStartDate' in data) || (data.workStartDate is string && data.workStartDate.size() <= 10)) &&
+        (!('yearlyVacationQuotas' in data) || (data.yearlyVacationQuotas is map && data.yearlyVacationQuotas.size() <= 30)) &&
+        (!('yearlyTaxDeductions' in data) || (data.yearlyTaxDeductions is map && data.yearlyTaxDeductions.size() <= 30)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
     }
 
     // Cycle data validation

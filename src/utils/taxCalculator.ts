@@ -1,6 +1,7 @@
 import {
   CustomTaxStimulusItem,
   DailyRecord,
+  OtherTaxIncomeItem,
   PaySlipAttachment,
   PayrollSettings,
   SalaryIncrementRecord,
@@ -46,6 +47,7 @@ export const SHORT_THAI_MONTHS = [
 
 export const DEFAULT_TAX_DEDUCTION_CONFIG: TaxDeductionConfig = {
   otherIncomeBonus: 0,
+  otherIncomes: [],
   personalDeduction: 60000,
   hasSpouse: false,
   childCountBefore2018: 0,
@@ -89,6 +91,28 @@ export function sanitizeCustomStimulusItems(
   });
 }
 
+export function sanitizeOtherIncomeItems(
+  items?: OtherTaxIncomeItem[] | null
+): OtherTaxIncomeItem[] {
+  if (!Array.isArray(items)) return [];
+  return items.slice(0, 50).map((item, idx) => {
+    const rawAmount = Number(item?.amount);
+    const rawWht = Number(item?.withholdingTax);
+    const cleaned: OtherTaxIncomeItem = {
+      id:
+        typeof item?.id === 'string' && item.id.trim() !== ''
+          ? item.id.trim().slice(0, 64)
+          : `inc-${idx + 1}`,
+      name: typeof item?.name === 'string' ? item.name.slice(0, 120) : '',
+      amount: Number.isFinite(rawAmount) && rawAmount > 0 ? round2(rawAmount) : 0,
+    };
+    if (Number.isFinite(rawWht) && rawWht > 0) {
+      cleaned.withholdingTax = round2(rawWht);
+    }
+    return cleaned;
+  });
+}
+
 export function normalizeTaxDeductionConfig(
   raw?: Partial<TaxDeductionConfig> | null
 ): TaxDeductionConfig {
@@ -104,6 +128,7 @@ export function normalizeTaxDeductionConfig(
 
   const legacyEasyEReceipt = toNonNeg(src.easyEReceipt);
   const cleanedItems = sanitizeCustomStimulusItems(src.customStimulusItems);
+  const cleanedOtherIncomes = sanitizeOtherIncomeItems(src.otherIncomes);
   const hasLegacyItemAlready = cleanedItems.some((item) => item.id === 'legacy-easy-ereceipt');
 
   if (legacyEasyEReceipt > 0 && !hasLegacyItemAlready) {
@@ -118,6 +143,7 @@ export function normalizeTaxDeductionConfig(
 
   return {
     otherIncomeBonus: toNonNeg(src.otherIncomeBonus),
+    otherIncomes: cleanedOtherIncomes,
     personalDeduction: 60000,
     hasSpouse: Boolean(src.hasSpouse),
     childCountBefore2018: toNonNegInt(src.childCountBefore2018, 20),
@@ -192,6 +218,9 @@ export interface AnnualTaxCalculationResult {
   monthlyRows: TaxMonthlyCycleRow[];
   cycleGrossIncomeTotal: number;
   otherIncomeBonus: number;
+  otherIncomes: OtherTaxIncomeItem[];
+  otherIncomesTotal: number;
+  otherIncomesWithholdingTaxTotal: number;
   totalAnnualGrossIncome: number;
 
   // Standard 50% expense deduction (max 100,000)
@@ -244,6 +273,7 @@ export interface AnnualTaxCalculationResult {
   effectiveTaxRatePercent: number;
 
   // Withholding & Year-End Settlement
+  cycleWithholdingTaxPaid: number;
   totalWithholdingTaxPaid: number;
   settlementDiff: number; // totalWithholdingTaxPaid - totalComputedTax (>0 refund, <0 payable)
   settlementStatus: 'REFUND' | 'PAYABLE' | 'EVEN';
@@ -431,7 +461,19 @@ export function calculateAnnualTaxPlan(params: {
     monthlyRows.reduce((sum, r) => sum + r.grossIncome, 0)
   );
   const otherIncomeBonus = cfg.otherIncomeBonus;
-  const totalAnnualGrossIncome = round2(cycleGrossIncomeTotal + otherIncomeBonus);
+  const otherIncomes = cfg.otherIncomes || [];
+  const otherIncomesTotal = round2(
+    otherIncomes.reduce((sum, item) => sum + Math.max(0, round2(Number(item.amount) || 0)), 0)
+  );
+  const otherIncomesWithholdingTaxTotal = round2(
+    otherIncomes.reduce(
+      (sum, item) => sum + Math.max(0, round2(Number(item.withholdingTax) || 0)),
+      0
+    )
+  );
+  const totalAnnualGrossIncome = round2(
+    cycleGrossIncomeTotal + otherIncomeBonus + otherIncomesTotal
+  );
 
   // Standard 50% expense deduction capped at 100,000 THB
   const expenseDeduction = round2(Math.min(totalAnnualGrossIncome * 0.5, 100000));
@@ -596,8 +638,11 @@ export function calculateAnnualTaxPlan(params: {
       ? round2((totalComputedTax / totalAnnualGrossIncome) * 100)
       : 0;
 
-  const totalWithholdingTaxPaid = round2(
+  const cycleWithholdingTaxPaid = round2(
     monthlyRows.reduce((sum, r) => sum + r.taxPaid, 0)
+  );
+  const totalWithholdingTaxPaid = round2(
+    cycleWithholdingTaxPaid + otherIncomesWithholdingTaxTotal
   );
   const settlementDiff = round2(totalWithholdingTaxPaid - totalComputedTax);
 
@@ -613,6 +658,9 @@ export function calculateAnnualTaxPlan(params: {
     monthlyRows,
     cycleGrossIncomeTotal,
     otherIncomeBonus,
+    otherIncomes,
+    otherIncomesTotal,
+    otherIncomesWithholdingTaxTotal,
     totalAnnualGrossIncome,
     expenseDeduction,
     ssoAnnualCap,
@@ -653,6 +701,7 @@ export function calculateAnnualTaxPlan(params: {
     totalComputedTax,
     marginalRatePercent,
     effectiveTaxRatePercent,
+    cycleWithholdingTaxPaid,
     totalWithholdingTaxPaid,
     settlementDiff,
     settlementStatus,

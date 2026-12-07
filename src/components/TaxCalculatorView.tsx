@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Banknote,
   Calculator,
   CheckCircle2,
   HeartHandshake,
@@ -22,6 +23,7 @@ import {
 import {
   CustomTaxStimulusItem,
   DailyRecord,
+  OtherTaxIncomeItem,
   PaySlipAttachment,
   PayrollSettings,
   SalaryIncrementRecord,
@@ -68,8 +70,19 @@ const STIMULUS_PRESETS: Array<{ label: string; name: string; maxLimit?: number }
   { label: '+ ค่าสร้างบ้านใหม่ (100,000)', name: 'ค่าปลูกสร้าง / ซ่อมแซมบ้านใหม่', maxLimit: 100000 },
 ];
 
+const OTHER_INCOME_PRESETS: Array<{ label: string; name: string }> = [
+  { label: '+ โบนัสพิเศษ', name: 'โบนัสพิเศษ' },
+  { label: '+ ฟรีแลนซ์', name: 'ฟรีแลนซ์' },
+  { label: '+ ค่าคอมมิชชัน', name: 'ค่าคอมมิชชัน' },
+  { label: '+ รายได้เสริมอื่นๆ', name: 'รายได้เสริมอื่นๆ' },
+];
+
 function createStimulusId(): string {
   return `stim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function createOtherIncomeId(): string {
+  return `inc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
@@ -201,6 +214,48 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
     });
   };
 
+  const handleAddOtherIncomeItem = (presetName?: string) => {
+    const newItem: OtherTaxIncomeItem = {
+      id: createOtherIncomeId(),
+      name: presetName || '',
+      amount: 0,
+    };
+    updateDraft({
+      otherIncomes: [...(draftConfig.otherIncomes || []), newItem],
+    });
+  };
+
+  const handleUpdateOtherIncomeItem = (
+    itemId: string,
+    patch: Partial<OtherTaxIncomeItem>
+  ) => {
+    const nextList = (draftConfig.otherIncomes || []).map((item) => {
+      if (item.id !== itemId) return item;
+      const merged: OtherTaxIncomeItem = {
+        ...item,
+        ...patch,
+      };
+      if (
+        merged.withholdingTax === undefined ||
+        merged.withholdingTax === null ||
+        Number(merged.withholdingTax) <= 0
+      ) {
+        delete merged.withholdingTax;
+      }
+      return merged;
+    });
+    updateDraft({
+      otherIncomes: nextList,
+    });
+  };
+
+  const handleRemoveOtherIncomeItem = (itemId: string) => {
+    const nextList = (draftConfig.otherIncomes || []).filter((item) => item.id !== itemId);
+    updateDraft({
+      otherIncomes: nextList,
+    });
+  };
+
   const handleSaveManual = async () => {
     if (!onUpdateYearlyTaxDeductions || isSavingPlan) return;
     setIsSavingPlan(true);
@@ -213,7 +268,11 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
   };
 
   const handleResetYearConfig = async () => {
-    const resetCfg = { ...DEFAULT_TAX_DEDUCTION_CONFIG };
+    const resetCfg: TaxDeductionConfig = {
+      ...DEFAULT_TAX_DEDUCTION_CONFIG,
+      otherIncomes: [],
+      customStimulusItems: [],
+    };
     setDraftConfig(resetCfg);
     setHasUnsavedChanges(false);
     if (onUpdateYearlyTaxDeductions) {
@@ -535,12 +594,18 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
             </div>
 
             <div className="bg-white/90 dark:bg-slate-900/90 rounded-xl px-4 py-3 border border-slate-200/80 dark:border-slate-800">
-              <div className="text-xs text-slate-500 dark:text-slate-400">หัก ณ ที่จ่ายไปแล้ว (12 เดือน)</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {taxPlan.otherIncomesWithholdingTaxTotal > 0
+                  ? 'หัก ณ ที่จ่ายไปแล้ว (12 เดือน + อื่นๆ)'
+                  : 'หัก ณ ที่จ่ายไปแล้ว (12 เดือน)'}
+              </div>
               <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-sky-700 dark:text-sky-400 mt-0.5">
                 {formatMoney(taxPlan.totalWithholdingTaxPaid)}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                แก้ไขยอดรายเดือนได้ในตารางด้านล่าง
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums truncate">
+                {taxPlan.otherIncomesWithholdingTaxTotal > 0
+                  ? `12 เดือน ${formatMoney(taxPlan.cycleWithholdingTaxPaid)} + อื่นๆ ${formatMoney(taxPlan.otherIncomesWithholdingTaxTotal)}`
+                  : 'แก้ไขยอดรายเดือนได้ในตารางด้านล่าง'}
               </div>
             </div>
           </div>
@@ -557,7 +622,8 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
             {formatMoney(taxPlan.totalAnnualGrossIncome)}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums truncate">
-            12 รอบบิล {formatMoney(taxPlan.cycleGrossIncomeTotal)} + พิเศษ {formatMoney(taxPlan.otherIncomeBonus)}
+            12 รอบบิล {formatMoney(taxPlan.cycleGrossIncomeTotal)} + โบนัส/อื่นๆ{' '}
+            {formatMoney(round2(taxPlan.otherIncomeBonus + taxPlan.otherIncomesTotal))}
           </div>
         </div>
 
@@ -667,6 +733,163 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
                 ระบบรวมฐานเงินเดือน ค่าโอที ค่ากะ เบี้ยขยัน และสวัสดิการจาก 12 รอบบิลให้อัตโนมัติแล้ว หากมีสลิปโบนัสในคลังสามารถกดซิงค์เข้าช่องนี้ได้ทันที
               </p>
             </div>
+          </div>
+
+          {/* Dynamic Other Income (เงินได้ส่วนอื่นๆ) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 space-y-3.5 overflow-hidden">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Banknote className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                    เงินได้ส่วนอื่นๆ (Other Income)
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                  แยกรายการรายได้เพิ่มเฉพาะปี {selectedYear} · รวม{' '}
+                  <span className="font-mono tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                    +{formatMoney(taxPlan.otherIncomesTotal)}
+                  </span>
+                  {taxPlan.otherIncomesWithholdingTaxTotal > 0 && (
+                    <>
+                      {' '}· หัก ณ ที่จ่าย{' '}
+                      <span className="font-mono tabular-nums font-semibold text-sky-600 dark:text-sky-400">
+                        {formatMoney(taxPlan.otherIncomesWithholdingTaxTotal)}
+                      </span>
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleAddOtherIncomeItem()}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>เพิ่มรายการเงินได้</span>
+              </button>
+            </div>
+
+            {/* Quick Preset Chips */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-0.5">
+                เพิ่มด่วน:
+              </span>
+              {OTHER_INCOME_PRESETS.map((preset) => (
+                <button
+                  key={preset.name}
+                  type="button"
+                  onClick={() => handleAddOtherIncomeItem(preset.name)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-emerald-950/60 border border-slate-200 dark:border-slate-700 hover:border-emerald-300 dark:hover:border-emerald-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Dynamic Rows */}
+            {(draftConfig.otherIncomes || []).length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                ยังไม่มีรายการเงินได้ส่วนอื่นๆ ในปีภาษี {selectedYear} — กดตัวเลือกด่วนด้านบน หรือคลิก &ldquo;+ เพิ่มรายการเงินได้&rdquo; เพื่อบันทึกรายได้เสริม ฟรีแลนซ์ หรือค่าคอมมิชชัน
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                {(draftConfig.otherIncomes || []).map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="p-3 sm:p-3.5 bg-white dark:bg-slate-900 space-y-2.5 sm:space-y-0"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_8.75rem_8.5rem_auto] gap-2.5 sm:items-end">
+                      {/* Name + Mobile Delete Button */}
+                      <div className="min-w-0">
+                        <label className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1">
+                          ชื่อรายการเงินได้
+                        </label>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <input
+                            type="text"
+                            value={item.name}
+                            onChange={(e) =>
+                              handleUpdateOtherIncomeItem(item.id, { name: e.target.value })
+                            }
+                            placeholder="เช่น โบนัสพิเศษ, ฟรีแลนซ์, ค่าคอมมิชชัน"
+                            aria-label={`ชื่อรายการเงินได้ส่วนอื่นๆ ${idx + 1}`}
+                            className="w-full min-w-0 px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveOtherIncomeItem(item.id)}
+                            title="ลบรายการเงินได้นี้"
+                            aria-label={`ลบรายการเงินได้ ${item.name || idx + 1}`}
+                            className="sm:hidden p-2 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Amount + Optional Withholding Tax (2-column on mobile, flat columns on sm+) */}
+                      <div className="grid grid-cols-2 gap-2 sm:contents">
+                        <div className="min-w-0">
+                          <label className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1 truncate">
+                            จำนวนเงินได้ (บาท)
+                          </label>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="any"
+                            placeholder="0"
+                            value={formatInputVal(item.amount)}
+                            onChange={(e) =>
+                              handleUpdateOtherIncomeItem(item.id, {
+                                amount: parseNonNegNumber(e.target.value),
+                              })
+                            }
+                            aria-label={`จำนวนเงินได้ ${item.name || idx + 1}`}
+                            className="w-full min-w-0 px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-semibold font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-right"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <label className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1 truncate">
+                            หัก ณ ที่จ่าย (ถ้ามี)
+                          </label>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="any"
+                            placeholder="0"
+                            value={formatInputVal(item.withholdingTax || 0)}
+                            onChange={(e) => {
+                              const val = parseNonNegNumber(e.target.value);
+                              handleUpdateOtherIncomeItem(item.id, {
+                                withholdingTax: val > 0 ? val : undefined,
+                              });
+                            }}
+                            aria-label={`ภาษีหัก ณ ที่จ่ายของ ${item.name || idx + 1}`}
+                            className="w-full min-w-0 px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono tabular-nums text-sky-700 dark:text-sky-300 focus:outline-none focus:ring-2 focus:ring-sky-500 text-right"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Desktop Delete Button */}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveOtherIncomeItem(item.id)}
+                        title="ลบรายการเงินได้นี้"
+                        aria-label={`ลบรายการเงินได้ ${item.name || idx + 1}`}
+                        className="hidden sm:inline-flex items-center justify-center p-2 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Group 1: Personal & Family */}
@@ -1582,11 +1805,22 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
               <Landmark className="w-4 h-4 text-slate-500" />
               <span>สรุปรายการคำนวณภาษีเงินได้บุคคลธรรมดา</span>
             </h4>
-            <div className="flex justify-between py-1">
-              <span className="text-slate-600 dark:text-slate-300">เงินได้พึงประเมินรวม (12 เดือน + โบนัส)</span>
-              <span className="font-semibold font-mono tabular-nums text-slate-900 dark:text-white">
-                {formatMoney(taxPlan.totalAnnualGrossIncome)}
-              </span>
+            <div className="py-1">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-300">
+                  เงินได้พึงประเมินรวม (12 เดือน + โบนัส + อื่นๆ)
+                </span>
+                <span className="font-semibold font-mono tabular-nums text-slate-900 dark:text-white shrink-0">
+                  {formatMoney(taxPlan.totalAnnualGrossIncome)}
+                </span>
+              </div>
+              {taxPlan.otherIncomesTotal > 0 && (
+                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
+                  รวมเงินได้ส่วนอื่นๆ ({taxPlan.otherIncomes.length} รายการ): +{formatMoney(taxPlan.otherIncomesTotal)}
+                  {taxPlan.otherIncomesWithholdingTaxTotal > 0 &&
+                    ` · หัก ณ ที่จ่าย ${formatMoney(taxPlan.otherIncomesWithholdingTaxTotal)}`}
+                </div>
+              )}
             </div>
             <div className="flex justify-between py-1">
               <span className="text-slate-600 dark:text-slate-300">หัก ค่าใช้จ่าย 50% (สูงสุด 100,000)</span>
