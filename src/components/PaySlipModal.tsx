@@ -151,8 +151,8 @@ ${summary.diligenceDeduction > 0 ? `  • หักเบี้ยขยัน (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl sm:rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[94vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200 overflow-x-hidden">
+      <div className="bg-white rounded-2xl sm:rounded-3xl w-[calc(100vw-1rem)] sm:w-[calc(100vw-2rem)] max-w-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90dvh]">
         
         {/* Modal Top Control Bar (Non-printed) */}
         <div className="p-3 sm:p-4 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-800 print:hidden">
@@ -234,7 +234,7 @@ ${summary.diligenceDeduction > 0 ? `  • หักเบี้ยขยัน (
         )}
 
         {/* Slip Document Area (Formal Design) */}
-        <div id="printable-payslip" className="p-4 sm:p-8 overflow-y-auto bg-white text-slate-800">
+        <div id="printable-payslip" className="p-4 sm:p-8 overflow-y-auto overflow-x-hidden bg-white text-slate-800">
           
           {/* Slip Header */}
           <div className="border-b-2 border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">

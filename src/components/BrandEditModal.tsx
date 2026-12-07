@@ -76,8 +76,8 @@ export const BrandEditModal: React.FC<BrandEditModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200 overflow-x-hidden">
+      <div className="bg-white dark:bg-slate-900 w-[calc(100vw-1.5rem)] max-w-md max-h-[90dvh] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-y-auto overflow-x-hidden">
         
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">

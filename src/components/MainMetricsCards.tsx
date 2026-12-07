@@ -29,7 +29,7 @@ export const MainMetricsCards: React.FC<MainMetricsCardsProps> = ({
       {/* 1. Top-Left: เงินได้สุทธิ (Net Income) */}
       <div 
         onClick={onOpenPaySlip}
-        className="relative overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 text-white shadow-md border border-indigo-700/40 cursor-pointer hover:border-indigo-500/60 transition-all group flex flex-col justify-between"
+        className="relative min-w-0 overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 text-white shadow-md border border-indigo-700/40 cursor-pointer hover:border-indigo-500/60 transition-all group flex flex-col justify-between"
       >
         <div className="absolute top-0 right-0 -mt-2 -mr-2 w-20 h-20 bg-indigo-500/10 rounded-full blur-xl pointer-events-none group-hover:bg-indigo-500/20 transition-all"></div>
         <div>
@@ -67,11 +67,11 @@ export const MainMetricsCards: React.FC<MainMetricsCardsProps> = ({
             <Receipt className="w-3 h-3 text-amber-400 shrink-0" />
             <span className="truncate">ภาษี:</span>
           </span>
-          <div className="flex items-center gap-0.5 bg-black/40 px-1.5 py-0.5 rounded-lg border border-indigo-400/40 focus-within:border-emerald-400 focus-within:bg-black/60 transition-colors flex-1 xs:flex-none justify-end">
-            <span className="text-[10px] text-indigo-300 font-bold">฿</span>
+          <div className="flex items-center gap-0.5 bg-black/40 px-1.5 py-0.5 rounded-lg border border-indigo-400/40 focus-within:border-emerald-400 focus-within:bg-black/60 transition-colors flex-1 min-w-0 sm:flex-none justify-end">
+            <span className="text-[10px] text-indigo-300 font-bold shrink-0">฿</span>
             {isMoneyHidden ? (
               <span
-                className="w-14 sm:w-20 text-white font-bold text-[11px] text-right font-mono select-none py-0.5"
+                className="w-full min-w-0 sm:w-20 text-white font-bold text-[11px] text-right font-mono select-none py-0.5 truncate"
                 title="ปิดโหมดซ่อนเงินเพื่อดูหรือแก้ไขจำนวนภาษี"
               >
                 {MONEY_MASK}
@@ -89,7 +89,7 @@ export const MainMetricsCards: React.FC<MainMetricsCardsProps> = ({
                     onUpdateTaxPaid(val);
                   }
                 }}
-                className="w-14 sm:w-20 bg-transparent text-white font-bold text-[11px] text-right focus:outline-none placeholder-slate-500"
+                className="w-full min-w-0 sm:w-20 bg-transparent text-white font-bold text-[11px] text-right focus:outline-none placeholder-slate-500"
                 title="ระบุภาษีที่จ่ายไป เพื่อนำมาหักคำนวณเงินได้สุทธิของรอบเดือนนี้"
               />
             )}
@@ -98,7 +98,7 @@ export const MainMetricsCards: React.FC<MainMetricsCardsProps> = ({
       </div>
 
       {/* 2. Top-Right: ค่า OT รวม (Total OT Pay) */}
-      <div className="rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
+      <div className="min-w-0 overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
         <div>
           <div className="flex items-center justify-between">
             <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1 sm:gap-1.5">
@@ -130,7 +130,7 @@ export const MainMetricsCards: React.FC<MainMetricsCardsProps> = ({
       {/* 3. Bottom-Left: รายการหัก (Deductions) */}
       <div
         title={`ปกส. ${formatMoney(summary.socialSecurityAmount)} · กองทุน ${formatMoney(summary.providentFundAmount)} · ภาษี ${formatMoney(summary.taxPaid)} · หักวันลา ${formatMoney(leaveDeductions)}`}
-        className="rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-rose-200/70 dark:border-rose-900/50 shadow-sm transition-colors flex flex-col justify-between"
+        className="min-w-0 overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-rose-200/70 dark:border-rose-900/50 shadow-sm transition-colors flex flex-col justify-between"
       >
         <div>
           <div className="flex items-center justify-between gap-1">
@@ -164,7 +164,7 @@ export const MainMetricsCards: React.FC<MainMetricsCardsProps> = ({
       </div>
 
       {/* 4. Bottom-Right: สวัสดิการรวม (Total Allowances & Benefits) */}
-      <div className="rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
+      <div className="min-w-0 overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
         <div>
           <div className="flex items-center justify-between">
             <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1 sm:gap-1.5">

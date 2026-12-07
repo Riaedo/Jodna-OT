@@ -150,7 +150,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           {leadingPadding > 0 && Array.from({ length: leadingPadding }).map((_, idx) => (
             <div
               key={`pad-start-${idx}`}
-              className="min-h-[72px] sm:min-h-[84px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-200/60 dark:border-slate-800/50 bg-slate-50/30 dark:bg-slate-900/20 pointer-events-none select-none flex items-center justify-center"
+              className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[84px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-200/60 dark:border-slate-800/50 bg-slate-50/30 dark:bg-slate-900/20 pointer-events-none select-none flex items-center justify-center"
             >
               <span className="text-[10px] text-slate-300 dark:text-slate-700 font-mono">
                 •
@@ -190,7 +190,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 onClick={() => {
                   if (!isOutOfRange) onSelectDate(r);
                 }}
-                className={`min-h-[72px] sm:min-h-[84px] rounded-lg p-1 sm:p-1.5 border transition-all duration-150 flex flex-col justify-between relative group ${
+                className={`min-w-0 overflow-hidden min-h-[72px] sm:min-h-[84px] rounded-lg p-1 sm:p-1.5 border transition-all duration-150 flex flex-col justify-between relative group ${
                   isOutOfRange
                     ? 'bg-slate-100/70 dark:bg-slate-900/40 border-dashed border-slate-300 dark:border-slate-800 opacity-40 cursor-not-allowed'
                     : 'cursor-pointer hover:shadow-md hover:-translate-y-0.5 ' + (
@@ -228,9 +228,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-0.5">
+                  <div className="flex items-center gap-0.5 min-w-0 shrink">
                     {isBeforeStart ? (
-                      <span className="text-[7.5px] px-1 rounded bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-semibold border border-slate-300 dark:border-slate-700">
+                      <span className="text-[7px] sm:text-[7.5px] px-0.5 sm:px-1 rounded bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-semibold border border-slate-300 dark:border-slate-700 truncate max-w-full">
                         ก่อนเริ่มงาน
                       </span>
                     ) : isAfterLatest ? (
@@ -341,7 +341,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           {trailingPadding > 0 && Array.from({ length: trailingPadding }).map((_, idx) => (
             <div
               key={`pad-end-${idx}`}
-              className="min-h-[72px] sm:min-h-[84px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-200/60 dark:border-slate-800/50 bg-slate-50/30 dark:bg-slate-900/20 pointer-events-none select-none flex items-center justify-center"
+              className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[84px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-200/60 dark:border-slate-800/50 bg-slate-50/30 dark:bg-slate-900/20 pointer-events-none select-none flex items-center justify-center"
             >
               <span className="text-[10px] text-slate-300 dark:text-slate-700 font-mono">
                 •

@@ -274,7 +274,7 @@ export const HolidayCalendar: React.FC<HolidayCalendarProps> = ({
       </div>
 
       {/* Quick Year Navigation Chips */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
+      <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1 scrollbar-thin">
         <span className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider shrink-0 mr-1">
           เลือกรอบปี:
         </span>
@@ -460,25 +460,25 @@ export const HolidayCalendar: React.FC<HolidayCalendarProps> = ({
 
       {/* Copy From Previous Year Confirmation Modal (Requirements 1, 2, 3) */}
       {isCopyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200 overflow-x-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl w-[calc(100vw-1.5rem)] max-w-lg shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90dvh]">
             
-            <div className="p-5 bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Copy className="w-5 h-5 text-emerald-200" />
-                <h3 className="text-base font-bold">
+            <div className="p-4 sm:p-5 bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Copy className="w-5 h-5 text-emerald-200 shrink-0" />
+                <h3 className="text-sm sm:text-base font-bold truncate">
                   สร้างวันหยุดประจำปี {selectedYear} จากปีก่อนหน้า
                 </h3>
               </div>
               <button
                 onClick={() => setIsCopyModalOpen(false)}
-                className="text-white/80 hover:text-white p-1 rounded-lg"
+                className="text-white/80 hover:text-white p-1 rounded-lg shrink-0"
               >
                 ✕
               </button>
             </div>
 
-            <div className="p-5 space-y-4 overflow-y-auto">
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto overflow-x-hidden">
               {/* Template Year Selector */}
               <div>
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
@@ -568,21 +568,21 @@ export const HolidayCalendar: React.FC<HolidayCalendarProps> = ({
 
       {/* Add / Edit Holiday Modal */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-            <div className="p-5 bg-gradient-to-r from-amber-600 to-indigo-600 text-white flex items-center justify-between">
-              <h3 className="text-base font-bold">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150 overflow-x-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl w-[calc(100vw-1.5rem)] max-w-md max-h-[90dvh] shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
+            <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-600 to-indigo-600 text-white flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-bold truncate">
                 {editingHoliday ? 'แก้ไขวันหยุด' : `เพิ่มวันหยุดใหม่ (ปี ค.ศ. ${selectedYear})`}
               </h3>
               <button
                 onClick={() => setIsAddModalOpen(false)}
-                className="text-white/80 hover:text-white p-1 rounded-lg"
+                className="text-white/80 hover:text-white p-1 rounded-lg shrink-0"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 overflow-y-auto overflow-x-hidden">
               {/* Duplicate Warning Prompt if found */}
               {duplicateWarning && (
                 <div className="bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/80 rounded-2xl p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-2">
@@ -697,7 +697,7 @@ export const HolidayCalendar: React.FC<HolidayCalendarProps> = ({
                 />
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 {editingHoliday ? (
                   <button
                     type="button"
@@ -737,8 +737,8 @@ export const HolidayCalendar: React.FC<HolidayCalendarProps> = ({
 
       {/* Delete Confirmation Modal (Requirement 4) */}
       {deletingHoliday && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150 overflow-x-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl w-[calc(100vw-1.5rem)] max-w-sm max-h-[90dvh] overflow-y-auto overflow-x-hidden p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">
                 <Trash2 className="w-5 h-5" />

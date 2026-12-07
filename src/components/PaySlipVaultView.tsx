@@ -636,7 +636,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0 max-w-full">
       {/* Header Bar */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0">
@@ -747,7 +747,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
         </div>
       ) : (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto max-w-full">
             <table className="w-full text-left border-collapse min-w-[1040px]">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/60 text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -968,12 +968,12 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
 
       {/* Upload & Edit PaySlip Modal */}
       {isUploadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150 overflow-x-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-[calc(100vw-1.5rem)] max-w-2xl max-h-[90dvh] shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
             {/* Modal Header */}
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                   {editingSlip
                     ? `แก้ไขสลิปเงินเดือน (${formatPayPeriodThaiLabel(editingSlip.cycleKey)})`
                     : 'เพิ่มสลิปเงินเดือน (JPG / PNG / PDF)'}
@@ -988,13 +988,13 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                 type="button"
                 onClick={() => setIsUploadModalOpen(false)}
                 aria-label="ปิดหน้าต่าง"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveSubmit} className="p-5 space-y-4 max-h-[85vh] overflow-y-auto">
+            <form onSubmit={handleSaveSubmit} className="p-4 sm:p-5 space-y-4 flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
               {formError && (
                 <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1548,11 +1548,11 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
       {previewSlip && (
         <div
           onClick={() => setPreviewSlip(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/85 backdrop-blur-sm animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/85 backdrop-blur-sm animate-in fade-in duration-150 overflow-x-hidden"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[94vh]"
+            className="bg-white dark:bg-slate-900 rounded-2xl w-[calc(100vw-1rem)] sm:w-[calc(100vw-2rem)] max-w-4xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92dvh]"
           >
             {/* Lightbox Toolbar */}
             <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800">
@@ -1710,8 +1710,8 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
 
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150 overflow-x-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-[calc(100vw-1.5rem)] max-w-sm max-h-[90dvh] overflow-y-auto overflow-x-hidden shadow-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
             <div className="flex items-start gap-3">
               <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 shrink-0">
                 <Trash2 className="w-5 h-5" />

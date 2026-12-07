@@ -534,7 +534,7 @@ export const SalaryIncrementSection: React.FC<SalaryIncrementSectionProps> = ({
 
       {/* Main Salary Increment Table (Enhanced with เดือนปีที่ปรับ column) */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
-        <div className="overflow-x-auto scrollbar-none">
+        <div className="overflow-x-auto max-w-full scrollbar-none">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-gradient-to-r from-slate-100 to-slate-200/80 dark:from-slate-800 dark:to-slate-800/90 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-300 dark:border-slate-700">
@@ -742,8 +742,8 @@ export const SalaryIncrementSection: React.FC<SalaryIncrementSectionProps> = ({
 
       {/* Add / Edit Salary Increment Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200 overflow-x-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl w-[calc(100vw-1.5rem)] max-w-md shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90dvh]">
             
             {/* Modal Header */}
             <div className="p-4 sm:p-5 bg-gradient-to-r from-emerald-900 to-slate-900 text-white flex items-center justify-between">
@@ -770,10 +770,10 @@ export const SalaryIncrementSection: React.FC<SalaryIncrementSectionProps> = ({
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleSaveModal} className="p-5 space-y-4 overflow-y-auto">
+            <form onSubmit={handleSaveModal} className="p-4 sm:p-5 space-y-4 overflow-y-auto overflow-x-hidden">
               
               {/* Tenure Year & Effective Month Row */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     ปีที่ทำงาน (Tenure Year)
@@ -972,7 +972,7 @@ export const SalaryIncrementSection: React.FC<SalaryIncrementSectionProps> = ({
               )}
 
               {/* Modal Buttons */}
-              <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 {editingRecord && sortedRecords.length > 1 ? (
                   <button
                     type="button"
@@ -1013,8 +1013,8 @@ export const SalaryIncrementSection: React.FC<SalaryIncrementSectionProps> = ({
 
       {/* In-UI Delete Confirmation Modal */}
       {deletingRecord && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150 overflow-x-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-[calc(100vw-1.5rem)] max-w-sm max-h-[90dvh] overflow-y-auto overflow-x-hidden p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">
                 <Trash2 className="w-5 h-5" />
@@ -1064,8 +1064,8 @@ export const SalaryIncrementSection: React.FC<SalaryIncrementSectionProps> = ({
 
       {/* In-UI Reset Template Confirmation Modal */}
       {isResetTemplateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150 overflow-x-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-[calc(100vw-1.5rem)] max-w-sm max-h-[90dvh] overflow-y-auto overflow-x-hidden p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
                 <RotateCcw className="w-5 h-5" />

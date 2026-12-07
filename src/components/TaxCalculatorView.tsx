@@ -374,7 +374,7 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
   const totalAllowancesSum = taxPlan.monthlyRows.reduce((s, r) => s + r.allowancesAmount, 0);
 
   return (
-    <div className="space-y-5 sm:space-y-6">
+    <div className="space-y-5 sm:space-y-6 min-w-0 max-w-full">
       {/* 1. Header & Tax Year Selector */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="min-w-0">
@@ -549,11 +549,11 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
 
       {/* 3. 4-Column Tax Calculation Pipeline KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
+        <div className="min-w-0 overflow-hidden bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             1. เงินได้พึงประเมินทั้งปี
           </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
+          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1 truncate">
             {formatMoney(taxPlan.totalAnnualGrossIncome)}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums truncate">
@@ -561,23 +561,23 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
+        <div className="min-w-0 overflow-hidden bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             2. หักค่าใช้จ่าย (50% สูงสุด 1 แสน)
           </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-1">
+          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-1 truncate">
             {formatMoney(taxPlan.expenseDeduction, { prefix: '-฿' })}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
             หักเหมาตามมาตรา 40(1)
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
+        <div className="min-w-0 overflow-hidden bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             3. รวมค่าลดหย่อนทั้งหมด
           </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1 truncate">
             {formatMoney(taxPlan.totalDeductions, { prefix: '-฿' })}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums truncate">
@@ -585,14 +585,14 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
+        <div className="min-w-0 overflow-hidden bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             4. เงินได้สุทธิเพื่อเสียภาษี
           </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-sky-600 dark:text-sky-400 mt-1">
+          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-sky-600 dark:text-sky-400 mt-1 truncate">
             {formatMoney(taxPlan.netTaxableIncome)}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums truncate">
             ฐานภาษีสูงสุด: {taxPlan.marginalRatePercent}%
           </div>
         </div>
@@ -601,7 +601,7 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
       {/* 4. Main Workspace: Left = Deductions Form | Right = Progressive Tax Brackets */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT: Tax Deductions & Extra Income Form */}
-        <div className="lg:col-span-7 space-y-5">
+        <div className="lg:col-span-7 min-w-0 space-y-5">
           {/* Extra Income / Bonus */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -1501,22 +1501,22 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
         </div>
 
         {/* RIGHT: Progressive Tax Brackets Breakdown */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="lg:col-span-5 min-w-0 space-y-5">
           {/* Progressive Tax Brackets Table */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <Calculator className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                   ตารางคำนวณภาษีแบบขั้นบันได
                 </h3>
               </div>
-              <span className="text-xs font-mono tabular-nums font-semibold text-sky-700 dark:text-sky-400">
+              <span className="text-xs font-mono tabular-nums font-semibold text-sky-700 dark:text-sky-400 shrink-0 whitespace-nowrap">
                 ฐานสูงสุด {taxPlan.marginalRatePercent}%
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-w-full">
               <table className="w-full text-left border-collapse text-xs sm:text-sm">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -1659,7 +1659,7 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto max-w-full">
           <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[780px]">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">

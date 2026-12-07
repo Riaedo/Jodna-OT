@@ -603,7 +603,7 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
             </button>
 
             {/* Quick Module Switcher across all 4 systems */}
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 lg:pb-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto max-w-full min-w-0 scrollbar-none pb-0.5 lg:pb-0">
               <button
                 type="button"
                 onClick={() => setActiveModule('annual_records')}
@@ -765,7 +765,7 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
           {/* 2. Top KPI Stat Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
         {/* Card 1: เงินได้สุทธิ */}
-        <div className="rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 text-white border border-indigo-700/40 shadow-sm flex flex-col justify-between">
+        <div className="min-w-0 overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 text-white border border-indigo-700/40 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-indigo-300 flex items-center gap-1 sm:gap-1.5">
               <Wallet className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400" />
@@ -787,7 +787,7 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
         </div>
 
         {/* Card 2: เงินได้ก่อนหักภาษี */}
-        <div className="rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+        <div className="min-w-0 overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1 sm:gap-1.5">
               <DollarSign className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-indigo-600 dark:text-indigo-400" />
@@ -809,7 +809,7 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
         </div>
 
         {/* Card 3: ค่าโอทีสะสม */}
-        <div className="rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+        <div className="min-w-0 overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1 sm:gap-1.5">
               <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-500" />
@@ -831,7 +831,7 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
         </div>
 
         {/* Card 4: ภาษีที่จ่ายสะสม & สถิติวันลา */}
-        <div className="rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+        <div className="min-w-0 overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1 sm:gap-1.5">
               <Receipt className="w-3.5 h-3.5 text-rose-500" />
@@ -1007,22 +1007,22 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
                               </div>
 
                               <div className="grid grid-cols-3 gap-1.5 text-[11px] pt-1 border-t border-slate-100 dark:border-slate-800">
-                                <div>
+                                <div className="min-w-0">
                                   <span className="text-[9px] text-slate-400 block">สุทธิ</span>
-                                  <span className="font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums font-mono">
+                                  <span className="font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums font-mono truncate block">
                                     {formatMoney(c.netIncome)}
                                   </span>
                                 </div>
-                                <div>
+                                <div className="min-w-0">
                                   <span className="text-[9px] text-slate-400 block">โอที ({c.otHours}h)</span>
-                                  <span className="font-bold text-amber-600 dark:text-amber-400 tabular-nums font-mono">
+                                  <span className="font-bold text-amber-600 dark:text-amber-400 tabular-nums font-mono truncate block">
                                     {formatMoney(c.otAmount)}
                                   </span>
                                 </div>
-                                <div className="text-right">
+                                <div className="text-right min-w-0">
                                   <span className="text-[9px] text-slate-400 block">ภาษีที่จ่าย</span>
                                   {isEditing && !isMoneyHidden ? (
-                                    <div className="flex items-center justify-end gap-1 mt-0.5">
+                                    <div className="flex items-center justify-end gap-1 mt-0.5 min-w-0">
                                       <input
                                         type="number"
                                         min="0"
@@ -1030,7 +1030,7 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
                                         value={editingTaxInput}
                                         placeholder="0.00"
                                         onChange={(e) => setEditingTaxInput(e.target.value)}
-                                        className="w-16 px-1 py-0.5 rounded border border-indigo-500 bg-white dark:bg-slate-800 text-right text-[10px] font-bold text-rose-500 focus:outline-none"
+                                        className="w-full max-w-[76px] min-w-0 px-1 py-0.5 rounded border border-indigo-500 bg-white dark:bg-slate-800 text-right text-[10px] font-bold text-rose-500 focus:outline-none"
                                         autoFocus
                                         onKeyDown={(e) => {
                                           if (e.key === 'Enter') handleSaveTax(c.cycleKey);
@@ -1039,7 +1039,7 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
                                       />
                                       <button
                                         onClick={() => handleSaveTax(c.cycleKey)}
-                                        className="px-1.5 py-0.5 bg-emerald-600 text-white rounded text-[9px] font-bold"
+                                        className="px-1.5 py-0.5 bg-emerald-600 text-white rounded text-[9px] font-bold shrink-0"
                                       >
                                         เซฟ
                                       </button>
@@ -1079,7 +1079,7 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
         </div>
 
         {/* 3B. Responsive Table Container (For Desktop/Tablet >= 768px) */}
-        <div className="hidden md:block overflow-x-auto">
+        <div className="hidden md:block overflow-x-auto max-w-full">
           <table className="w-full text-left border-collapse text-xs sm:text-sm">
             <thead>
               <tr className="bg-slate-100/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700 font-bold uppercase tracking-wider text-[11px] sm:text-xs">
@@ -1215,7 +1215,7 @@ export const YearlyDashboard: React.FC<YearlyDashboardProps> = ({
                                 </div>
                               </div>
 
-                              <div className="overflow-x-auto">
+                              <div className="overflow-x-auto max-w-full">
                                 <table className="w-full text-left text-[11px] sm:text-xs">
                                   <thead>
                                     <tr className="text-slate-500 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-800 pb-2">

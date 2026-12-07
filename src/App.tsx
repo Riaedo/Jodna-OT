@@ -1940,13 +1940,13 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col font-['Prompt',sans-serif] transition-colors duration-200">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col font-['Prompt',sans-serif] transition-colors duration-200">
       
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 border border-slate-700 dark:border-slate-300 animate-in slide-in-from-bottom duration-300">
-          <CheckCircle className="w-4 h-4 text-emerald-500" />
-          <span className="text-xs font-semibold">{toastMessage}</span>
+        <div className="fixed bottom-4 sm:bottom-6 left-4 right-4 sm:left-auto sm:right-6 z-50 max-w-[calc(100vw-2rem)] sm:max-w-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 border border-slate-700 dark:border-slate-300 animate-in slide-in-from-bottom duration-300">
+          <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
+          <span className="text-xs font-semibold break-words">{toastMessage}</span>
         </div>
       )}
 
@@ -2025,7 +2025,7 @@ export default function App() {
       />
 
       {/* Main Page Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 sm:space-y-6">
+      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 sm:space-y-6 overflow-x-clip">
         {authLoading ? (
           /* Clean Auth Check Loading State (No stale user data rendered) */
           <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-4">
@@ -2443,8 +2443,8 @@ export default function App() {
 
       {/* Reset & Start Fresh Modal (only when logged in) */}
       {user && isResetConfirmModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200 overflow-x-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl w-[calc(100vw-1.5rem)] max-w-md max-h-[90dvh] shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
             
             <div className="p-4 sm:p-5 bg-gradient-to-r from-rose-900 to-slate-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -2464,7 +2464,7 @@ export default function App() {
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto overflow-x-hidden">
               <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 rounded-2xl p-3.5 text-xs text-rose-800 dark:text-rose-300 space-y-1">
                 <div className="flex items-center gap-1.5 font-bold">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -2490,7 +2490,7 @@ export default function App() {
                 </span>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setIsResetConfirmModalOpen(false)}

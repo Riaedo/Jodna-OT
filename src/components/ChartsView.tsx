@@ -120,7 +120,7 @@ export const ChartsView: React.FC<ChartsViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* Chart 1: Daily OT Timeline Bar Chart */}
-        <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-slate-800 flex flex-col justify-between transition-colors">
+        <div className="lg:col-span-2 min-w-0 bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-slate-800 flex flex-col justify-between transition-colors">
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
@@ -152,7 +152,7 @@ export const ChartsView: React.FC<ChartsViewProps> = ({
 
             {/* Interactive Bar Chart Area */}
             <div className="mt-6 relative">
-              <div className="overflow-x-auto pb-4 pt-6 scrollbar-thin">
+              <div className="overflow-x-auto max-w-full pb-4 pt-6 scrollbar-thin">
                 <div className="flex items-end gap-1.5 sm:gap-2 min-w-[700px] h-48 border-b border-slate-200 dark:border-slate-700 px-2">
                   {records.map((r) => {
                     const ot1_5 = Number(r.ot1_5) || 0;

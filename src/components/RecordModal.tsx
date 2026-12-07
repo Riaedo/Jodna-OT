@@ -102,8 +102,8 @@ export const RecordModal: React.FC<RecordModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200 overflow-x-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl w-[calc(100vw-1.5rem)] max-w-lg shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90dvh]">
         
         {/* Header */}
         <div className="p-4 sm:p-5 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
@@ -138,7 +138,7 @@ export const RecordModal: React.FC<RecordModalProps> = ({
         </div>
 
         {/* Modal Form */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto space-y-4 sm:space-y-5">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden space-y-4 sm:space-y-5">
           
           {/* Before work start notice */}
           {record.isBeforeWorkStart && (
@@ -363,7 +363,7 @@ export const RecordModal: React.FC<RecordModalProps> = ({
           {/* Actions */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             {showClearConfirm ? (
-              <div className="flex items-center gap-2 bg-rose-50 dark:bg-rose-950/60 p-1.5 sm:p-2 rounded-xl border border-rose-200 dark:border-rose-900/60 animate-in fade-in">
+              <div className="flex flex-wrap items-center gap-2 bg-rose-50 dark:bg-rose-950/60 p-1.5 sm:p-2 rounded-xl border border-rose-200 dark:border-rose-900/60 animate-in fade-in">
                 <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">ลบข้อมูล OT และบันทึกทันที?</span>
                 <button
                   type="button"
