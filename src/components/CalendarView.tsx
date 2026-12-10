@@ -235,9 +235,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   return (
-    <div className="space-y-2.5 sm:space-y-3 min-w-0 max-w-full overflow-x-hidden">
+    <div className="space-y-2 sm:space-y-2.5 min-w-0 max-w-full overflow-x-hidden">
       {/* 1. Compact 2-Row Shift Calendar Header Card (Dark Neon) */}
-      <div className="bg-gradient-to-br from-slate-950 via-[#0f1428] to-slate-950 rounded-2xl p-2.5 sm:p-3 border border-indigo-500/25 shadow-lg shadow-slate-950/30 text-white space-y-2 overflow-hidden">
+      <div className="bg-gradient-to-br from-slate-950 via-[#0f1428] to-slate-950 rounded-xl p-2.5 sm:p-3 border border-indigo-500/25 shadow-lg shadow-slate-950/30 text-white space-y-1.5 overflow-hidden">
         {/* Row 1: Cycle Range (left) + View Pay Slip CTA (right) */}
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -285,13 +285,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
       </div>
 
-      {/* 2. Auto Clock-In Card ("ลงเวลาทำงานอัตโนมัติ") — 2-Column Layout with Dual Photo Upload */}
+      {/* 2. Compact Auto Clock-In Card ("ลงเวลาทำงานอัตโนมัติ") — Balanced Split-Button Layout */}
       {effectiveTodayRecord && onQuickSaveRecord && (
-        <div className="p-[1px] rounded-2xl bg-gradient-to-r from-emerald-500/70 via-cyan-500/45 to-purple-500/70 shadow-lg shadow-slate-950/30 overflow-hidden">
-          <div className="bg-slate-950/95 rounded-[15px] p-2.5 sm:p-3 space-y-2 overflow-hidden">
-            {/* Micro-header */}
+        <div className="p-[1px] rounded-xl bg-gradient-to-r from-emerald-500/70 via-cyan-500/45 to-purple-500/70 shadow-lg shadow-slate-950/30 overflow-hidden">
+          <div className="bg-slate-950/95 rounded-[11px] p-2.5 space-y-1.5 overflow-hidden">
+            {/* Compact Single Header Row */}
             <div className="flex items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
+              <div className="flex items-center gap-1 min-w-0">
                 <span className="text-[11px] sm:text-xs font-bold text-slate-100 tracking-tight truncate">
                   ลงเวลาทำงานอัตโนมัติ
                 </span>
@@ -304,65 +304,70 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </span>
             </div>
 
-            {/* 2-Column Action Grid (Left = Clock In + Photo In | Right = Clock Out + Photo Out) */}
+            {/* 2-Column Split-Button Row */}
             <div className="grid grid-cols-2 gap-2">
-              {/* LEFT COLUMN: เข้างาน */}
-              <div className="min-w-0 space-y-1.5">
-                <button
-                  type="button"
-                  onClick={handleClockIn}
-                  className="w-full min-w-0 min-h-[54px] rounded-xl px-2.5 py-2 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/60 active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer"
-                >
-                  <div className="flex items-center justify-center gap-1 text-emerald-300 min-w-0">
-                    <LogIn className="w-3.5 h-3.5 shrink-0" />
-                    <span className="text-xs font-bold whitespace-nowrap">บันทึกเข้างาน</span>
-                  </div>
-                  <span
-                    className={`text-xs font-mono tabular-nums font-bold truncate max-w-full ${
-                      effectiveTodayRecord.clockInTime ? 'text-emerald-200' : 'text-emerald-400/70'
+              {/* LEFT SPLIT BUTTON: บันทึกเข้างาน | รูปเข้า */}
+              <div className="min-w-0">
+                <div className="flex items-stretch rounded-lg border border-emerald-500/60 bg-emerald-950/35 overflow-hidden min-h-[46px]">
+                  <button
+                    type="button"
+                    onClick={handleClockIn}
+                    className="flex-1 min-w-0 px-1.5 sm:px-2.5 py-1.5 hover:bg-emerald-900/45 active:bg-emerald-900/60 transition-colors flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer"
+                  >
+                    <div className="flex items-center justify-center gap-1 text-emerald-300 min-w-0">
+                      <LogIn className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span className="text-[11px] sm:text-xs font-bold whitespace-nowrap">
+                        บันทึกเข้างาน
+                      </span>
+                    </div>
+                    <span
+                      className={`text-[10px] sm:text-[11px] font-mono tabular-nums font-bold leading-none truncate max-w-full ${
+                        effectiveTodayRecord.clockInTime ? 'text-emerald-200' : 'text-emerald-400/70'
+                      }`}
+                    >
+                      {effectiveTodayRecord.clockInTime
+                        ? `${effectiveTodayRecord.clockInTime} น.`
+                        : 'แตะลงเวลา'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={uploadingSlot !== null}
+                    onClick={() => clockInPhotoRef.current?.click()}
+                    aria-label="แนบรูปหลักฐานเข้างาน"
+                    className={`w-[54px] sm:w-[70px] shrink-0 px-1 py-1 border-l border-emerald-500/40 transition-colors flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-60 ${
+                      todayClockInPhoto
+                        ? 'bg-emerald-900/45 hover:bg-emerald-900/65 text-emerald-200'
+                        : 'bg-emerald-950/60 hover:bg-emerald-900/50 text-emerald-300/90'
                     }`}
                   >
-                    {effectiveTodayRecord.clockInTime
-                      ? `${effectiveTodayRecord.clockInTime} น.`
-                      : 'แตะลงเวลา'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={uploadingSlot !== null}
-                  onClick={() => clockInPhotoRef.current?.click()}
-                  className={`w-full min-w-0 min-h-[38px] rounded-xl px-2 py-1.5 border active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
-                    todayClockInPhoto
-                      ? 'bg-emerald-950/30 hover:bg-emerald-950/50 border-emerald-500/45 text-emerald-200'
-                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-300'
-                  }`}
-                >
-                  {uploadingSlot === 'in' ? (
-                    <>
+                    {uploadingSlot === 'in' ? (
                       <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" />
-                      <span className="text-[11px] font-semibold truncate">กำลังบีบอัด...</span>
-                    </>
-                  ) : todayClockInPhoto ? (
-                    <>
+                    ) : todayClockInPhoto ? (
                       <img
                         src={todayClockInPhoto}
-                        alt="รูปหลักฐานเข้างาน"
+                        alt="รูปเข้างาน"
                         referrerPolicy="no-referrer"
-                        className="w-5 h-5 rounded object-cover border border-emerald-400/60 shrink-0"
+                        className="w-4 h-4 rounded-sm object-cover border border-emerald-400/70 shrink-0"
                       />
-                      <span className="text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-0.5">
-                        รูปเข้า
-                        <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-                      </span>
-                    </>
-                  ) : (
-                    <>
+                    ) : (
                       <Camera className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span className="text-[11px] font-semibold whitespace-nowrap">แนบรูปเข้า</span>
-                    </>
-                  )}
-                </button>
+                    )}
+                    <span className="text-[9.5px] sm:text-[10px] font-bold leading-none whitespace-nowrap inline-flex items-center gap-0.5">
+                      {uploadingSlot === 'in' ? (
+                        'รอสักครู่'
+                      ) : todayClockInPhoto ? (
+                        <>
+                          รูปเข้า
+                          <Check className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                        </>
+                      ) : (
+                        'รูปเข้า'
+                      )}
+                    </span>
+                  </button>
+                </div>
 
                 <input
                   ref={clockInPhotoRef}
@@ -374,63 +379,68 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 />
               </div>
 
-              {/* RIGHT COLUMN: ออกงาน */}
-              <div className="min-w-0 space-y-1.5">
-                <button
-                  type="button"
-                  onClick={handleClockOut}
-                  className="w-full min-w-0 min-h-[54px] rounded-xl px-2.5 py-2 bg-indigo-950/45 hover:bg-indigo-900/55 border border-indigo-500/60 active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer"
-                >
-                  <div className="flex items-center justify-center gap-1 text-indigo-300 min-w-0">
-                    <LogOut className="w-3.5 h-3.5 shrink-0" />
-                    <span className="text-xs font-bold whitespace-nowrap">บันทึกออกงาน</span>
-                  </div>
-                  <span
-                    className={`text-xs font-mono tabular-nums font-bold truncate max-w-full ${
-                      effectiveTodayRecord.clockOutTime ? 'text-indigo-200' : 'text-indigo-400/70'
+              {/* RIGHT SPLIT BUTTON: บันทึกออกงาน | รูปออก */}
+              <div className="min-w-0">
+                <div className="flex items-stretch rounded-lg border border-indigo-500/60 bg-indigo-950/40 overflow-hidden min-h-[46px]">
+                  <button
+                    type="button"
+                    onClick={handleClockOut}
+                    className="flex-1 min-w-0 px-1.5 sm:px-2.5 py-1.5 hover:bg-indigo-900/50 active:bg-indigo-900/65 transition-colors flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer"
+                  >
+                    <div className="flex items-center justify-center gap-1 text-indigo-300 min-w-0">
+                      <LogOut className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span className="text-[11px] sm:text-xs font-bold whitespace-nowrap">
+                        บันทึกออกงาน
+                      </span>
+                    </div>
+                    <span
+                      className={`text-[10px] sm:text-[11px] font-mono tabular-nums font-bold leading-none truncate max-w-full ${
+                        effectiveTodayRecord.clockOutTime ? 'text-indigo-200' : 'text-indigo-400/70'
+                      }`}
+                    >
+                      {effectiveTodayRecord.clockOutTime
+                        ? `${effectiveTodayRecord.clockOutTime} น.`
+                        : 'แตะลงเวลา'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={uploadingSlot !== null}
+                    onClick={() => clockOutPhotoRef.current?.click()}
+                    aria-label="แนบรูปหลักฐานออกงาน"
+                    className={`w-[54px] sm:w-[70px] shrink-0 px-1 py-1 border-l border-indigo-500/40 transition-colors flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-60 ${
+                      todayClockOutPhoto
+                        ? 'bg-indigo-900/45 hover:bg-indigo-900/65 text-indigo-200'
+                        : 'bg-indigo-950/65 hover:bg-indigo-900/55 text-indigo-300/90'
                     }`}
                   >
-                    {effectiveTodayRecord.clockOutTime
-                      ? `${effectiveTodayRecord.clockOutTime} น.`
-                      : 'แตะลงเวลา'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={uploadingSlot !== null}
-                  onClick={() => clockOutPhotoRef.current?.click()}
-                  className={`w-full min-w-0 min-h-[38px] rounded-xl px-2 py-1.5 border active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
-                    todayClockOutPhoto
-                      ? 'bg-indigo-950/35 hover:bg-indigo-950/55 border-indigo-500/45 text-indigo-200'
-                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-300'
-                  }`}
-                >
-                  {uploadingSlot === 'out' ? (
-                    <>
+                    {uploadingSlot === 'out' ? (
                       <Loader2 className="w-3.5 h-3.5 text-indigo-400 animate-spin shrink-0" />
-                      <span className="text-[11px] font-semibold truncate">กำลังบีบอัด...</span>
-                    </>
-                  ) : todayClockOutPhoto ? (
-                    <>
+                    ) : todayClockOutPhoto ? (
                       <img
                         src={todayClockOutPhoto}
-                        alt="รูปหลักฐานออกงาน"
+                        alt="รูปออกงาน"
                         referrerPolicy="no-referrer"
-                        className="w-5 h-5 rounded object-cover border border-indigo-400/60 shrink-0"
+                        className="w-4 h-4 rounded-sm object-cover border border-indigo-400/70 shrink-0"
                       />
-                      <span className="text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-0.5">
-                        รูปออก
-                        <Check className="w-3 h-3 text-indigo-400 shrink-0" />
-                      </span>
-                    </>
-                  ) : (
-                    <>
+                    ) : (
                       <Camera className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                      <span className="text-[11px] font-semibold whitespace-nowrap">แนบรูปออก</span>
-                    </>
-                  )}
-                </button>
+                    )}
+                    <span className="text-[9.5px] sm:text-[10px] font-bold leading-none whitespace-nowrap inline-flex items-center gap-0.5">
+                      {uploadingSlot === 'out' ? (
+                        'รอสักครู่'
+                      ) : todayClockOutPhoto ? (
+                        <>
+                          รูปออก
+                          <Check className="w-2.5 h-2.5 text-indigo-400 shrink-0" />
+                        </>
+                      ) : (
+                        'รูปออก'
+                      )}
+                    </span>
+                  </button>
+                </div>
 
                 <input
                   ref={clockOutPhotoRef}
@@ -443,13 +453,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </div>
             </div>
 
-            {/* Compact 1-line status summary underneath (tappable to open today's modal) */}
+            {/* Slim 1-line status bar underneath (tappable to open today's modal) */}
             <button
               type="button"
               onClick={() => onSelectDate(effectiveTodayRecord)}
-              className="w-full min-w-0 overflow-hidden text-left px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800/90 transition-colors cursor-pointer"
+              className="w-full min-w-0 overflow-hidden text-left px-2.5 py-1 rounded-md bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800/90 transition-colors cursor-pointer"
             >
-              <p className="text-[11px] text-slate-300 font-mono tabular-nums truncate">
+              <p className="text-[11px] text-slate-300 font-mono tabular-nums truncate leading-tight">
                 {todaySummaryText}
               </p>
             </button>
@@ -457,60 +467,60 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
       )}
 
-      {/* 3. Main Dark Neon Calendar Card (Tight 8-Pill Legend + 7-Column Grid) */}
-      <div className="bg-slate-950 rounded-2xl shadow-lg shadow-slate-950/25 border border-slate-800 overflow-hidden">
-        {/* Tight 2-Row Flex-Wrap 8-Pill Legend Strip */}
-        <div className="px-2.5 py-2 sm:px-3.5 sm:py-2.5 border-b border-slate-800/90 bg-slate-900/60">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold whitespace-nowrap">
+      {/* 3. Main Full-Width Dark Neon Calendar Card (Ultra-Compact Legend + Rounded-md Grid Cells) */}
+      <div className="bg-slate-950 rounded-xl shadow-lg shadow-slate-950/25 border border-slate-800 overflow-hidden">
+        {/* Ultra-Compact Status Legend Strip */}
+        <div className="p-1.5 sm:px-3 sm:py-2 border-b border-slate-800/90 bg-slate-900/60">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="inline-flex items-center gap-0.5 text-[10px] leading-tight px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold whitespace-nowrap">
               <span>🌞</span>
               <span>Day</span>
             </span>
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-300 border border-purple-500/30 font-semibold whitespace-nowrap">
+            <span className="inline-flex items-center gap-0.5 text-[10px] leading-tight px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 font-semibold whitespace-nowrap">
               <span>🌙</span>
               <span>Night</span>
             </span>
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold whitespace-nowrap">
+            <span className="inline-flex items-center text-[10px] leading-tight px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold whitespace-nowrap">
               1.5x
             </span>
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold whitespace-nowrap">
+            <span className="inline-flex items-center text-[10px] leading-tight px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold whitespace-nowrap">
               1.0x
             </span>
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold whitespace-nowrap">
+            <span className="inline-flex items-center text-[10px] leading-tight px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold whitespace-nowrap">
               ป่วย (E)
             </span>
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-orange-500/15 text-orange-300 border border-orange-500/30 font-semibold whitespace-nowrap">
+            <span className="inline-flex items-center text-[10px] leading-tight px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300 border border-orange-500/30 font-semibold whitespace-nowrap">
               กิจ (D)
             </span>
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-teal-500/15 text-teal-300 border border-teal-500/30 font-semibold whitespace-nowrap">
+            <span className="inline-flex items-center text-[10px] leading-tight px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300 border border-teal-500/30 font-semibold whitespace-nowrap">
               พักร้อน (J)
             </span>
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-400/30 font-semibold whitespace-nowrap">
+            <span className="inline-flex items-center text-[10px] leading-tight px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-400/30 font-semibold whitespace-nowrap">
               หยุด (H)
             </span>
           </div>
         </div>
 
-        {/* 7-Column Calendar Grid */}
-        <div className="p-1.5 sm:p-3.5">
+        {/* 7-Column Full-Width Calendar Grid */}
+        <div className="p-1 sm:p-2.5">
           {/* Day of Week Header */}
-          <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-1.5 text-center text-[10px] sm:text-xs font-bold">
-            <div className="text-rose-400 bg-rose-950/40 py-1 rounded-lg border border-rose-900/50">อา.</div>
-            <div className="text-slate-300 bg-slate-900 py-1 rounded-lg border border-slate-800/80">จ.</div>
-            <div className="text-slate-300 bg-slate-900 py-1 rounded-lg border border-slate-800/80">อ.</div>
-            <div className="text-slate-300 bg-slate-900 py-1 rounded-lg border border-slate-800/80">พ.</div>
-            <div className="text-slate-300 bg-slate-900 py-1 rounded-lg border border-slate-800/80">พฤ.</div>
-            <div className="text-slate-300 bg-slate-900 py-1 rounded-lg border border-slate-800/80">ศ.</div>
-            <div className="text-purple-400 bg-purple-950/40 py-1 rounded-lg border border-purple-900/50">ส.</div>
+          <div className="grid grid-cols-7 gap-[2px] sm:gap-1.5 mb-1 text-center text-[10px] sm:text-xs font-bold">
+            <div className="text-rose-400 bg-rose-950/40 py-0.5 sm:py-1 rounded-md border border-rose-900/50">อา.</div>
+            <div className="text-slate-300 bg-slate-900 py-0.5 sm:py-1 rounded-md border border-slate-800/80">จ.</div>
+            <div className="text-slate-300 bg-slate-900 py-0.5 sm:py-1 rounded-md border border-slate-800/80">อ.</div>
+            <div className="text-slate-300 bg-slate-900 py-0.5 sm:py-1 rounded-md border border-slate-800/80">พ.</div>
+            <div className="text-slate-300 bg-slate-900 py-0.5 sm:py-1 rounded-md border border-slate-800/80">พฤ.</div>
+            <div className="text-slate-300 bg-slate-900 py-0.5 sm:py-1 rounded-md border border-slate-800/80">ศ.</div>
+            <div className="text-purple-400 bg-purple-950/40 py-0.5 sm:py-1 rounded-md border border-purple-900/50">ส.</div>
           </div>
 
-          <div className="grid grid-cols-7 gap-1 sm:gap-2">
+          <div className="grid grid-cols-7 gap-[2px] sm:gap-1.5">
             {/* Leading Empty Slots */}
             {leadingPadding > 0 &&
               Array.from({ length: leadingPadding }).map((_, idx) => (
                 <div
                   key={`pad-start-${idx}`}
-                  className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[88px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-800/60 bg-slate-900/25 pointer-events-none select-none flex items-center justify-center"
+                  className="min-w-0 overflow-hidden min-h-[68px] sm:min-h-[86px] rounded-md p-1 sm:p-1.5 border border-dashed border-slate-800/60 bg-slate-900/25 pointer-events-none select-none flex items-center justify-center"
                 >
                   <span className="text-[10px] text-slate-700 font-mono">•</span>
                 </div>
@@ -568,7 +578,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   onClick={() => {
                     if (!isOutOfRange) onSelectDate(r);
                   }}
-                  className={`min-w-0 overflow-hidden min-h-[72px] sm:min-h-[88px] rounded-lg p-1 sm:p-1.5 gap-0.5 border transition-all duration-150 flex flex-col justify-between relative group ${
+                  className={`min-w-0 overflow-hidden min-h-[68px] sm:min-h-[86px] rounded-md p-1 sm:p-1.5 gap-0.5 border transition-all duration-150 flex flex-col justify-between relative group ${
                     isOutOfRange
                       ? 'bg-slate-900/40 border-dashed border-slate-800/80 opacity-40 cursor-not-allowed'
                       : 'cursor-pointer hover:-translate-y-0.5 ' +
@@ -759,7 +769,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               Array.from({ length: trailingPadding }).map((_, idx) => (
                 <div
                   key={`pad-end-${idx}`}
-                  className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[88px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-800/60 bg-slate-900/25 pointer-events-none select-none flex items-center justify-center"
+                  className="min-w-0 overflow-hidden min-h-[68px] sm:min-h-[86px] rounded-md p-1 sm:p-1.5 border border-dashed border-slate-800/60 bg-slate-900/25 pointer-events-none select-none flex items-center justify-center"
                 >
                   <span className="text-[10px] text-slate-700 font-mono">•</span>
                 </div>

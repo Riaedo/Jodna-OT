@@ -2052,7 +2052,13 @@ export default function App() {
       />
 
       {/* Main Page Content */}
-      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 sm:space-y-6 overflow-x-clip">
+      <main
+        className={`flex-1 min-w-0 max-w-7xl w-full mx-auto overflow-x-clip ${
+          currentView === 'calendar'
+            ? 'px-1 sm:px-6 lg:px-8 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4'
+            : 'px-3 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 sm:space-y-6'
+        }`}
+      >
         {authLoading ? (
           /* Clean Auth Check Loading State (No stale user data rendered) */
           <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-4">
