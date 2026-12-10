@@ -1,14 +1,36 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DailyRecord, PayrollSettings, PayrollSummary } from '../types/overtime';
-import { formatCurrency } from '../utils/calculator';
-import { Calendar as CalendarIcon, Clock, Plus } from 'lucide-react';
+import { formatCurrency, round2 } from '../utils/calculator';
+import {
+  Calendar as CalendarIcon,
+  Camera,
+  Check,
+  Clock,
+  Loader2,
+  LogIn,
+  LogOut,
+  Plus,
+  ReceiptText,
+} from 'lucide-react';
 import { useMoneyVisibility, MONEY_MASK } from '../context/MoneyVisibilityContext';
+import { compressEvidencePhoto } from '../utils/imageCompression';
+import {
+  calculateAutoOtFromClockTimes,
+  formatCurrentTimeHHmm,
+  formatThaiShortDate,
+  getLocalTodayDateString,
+} from '../utils/timeTracking';
 
 interface CalendarViewProps {
   records: DailyRecord[];
   summary: PayrollSummary;
   settings: PayrollSettings;
+  cycleLabel?: string;
+  todayRecord?: DailyRecord | null;
   onSelectDate: (record: DailyRecord) => void;
+  onQuickSaveRecord?: (updatedRecord: DailyRecord, customToast?: string) => Promise<void> | void;
+  onOpenPaySlip?: () => void;
+  onNotify?: (message: string) => void;
   latestDate?: string;
 }
 
@@ -16,11 +38,32 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   records,
   summary,
   settings,
+  cycleLabel,
+  todayRecord,
   onSelectDate,
+  onQuickSaveRecord,
+  onOpenPaySlip,
+  onNotify,
   latestDate,
 }) => {
   const { isMoneyHidden } = useMoneyVisibility();
   const hasWorkStartDate = Boolean(settings.workStartDate && settings.workStartDate.trim() !== '');
+  const todayDateStr = useMemo(() => getLocalTodayDateString(), []);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [liveTimeHHmm, setLiveTimeHHmm] = useState<string>(() => formatCurrentTimeHHmm());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setLiveTimeHHmm(formatCurrentTimeHHmm());
+    }, 15000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const effectiveTodayRecord = useMemo(() => {
+    if (todayRecord) return todayRecord;
+    return records.find((r) => r.date === todayDateStr) || null;
+  }, [todayRecord, records, todayDateStr]);
 
   const { leadingPadding, trailingPadding } = useMemo(() => {
     if ((!hasWorkStartDate && (!records || records.length === 0)) || !records || records.length === 0) {
@@ -31,18 +74,120 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     return { leadingPadding: startPad, trailingPadding: trailingPad };
   }, [records, hasWorkStartDate]);
 
+  const handleClockIn = async () => {
+    if (!effectiveTodayRecord || !onQuickSaveRecord) return;
+    const nowTime = formatCurrentTimeHHmm();
+    setLiveTimeHHmm(nowTime);
+    const updated: DailyRecord = {
+      ...effectiveTodayRecord,
+      clockInTime: nowTime,
+      isBeforeWorkStart: false,
+    };
+    await onQuickSaveRecord(updated, `บันทึกเข้างานวันนี้ ${nowTime} น. สำเร็จ`);
+  };
+
+  const handleClockOut = async () => {
+    if (!effectiveTodayRecord || !onQuickSaveRecord) return;
+    const nowTime = formatCurrentTimeHHmm();
+    setLiveTimeHHmm(nowTime);
+
+    const autoOt = calculateAutoOtFromClockTimes({
+      clockInTime: effectiveTodayRecord.clockInTime,
+      clockOutTime: nowTime,
+      shiftPeriod: effectiveTodayRecord.shiftPeriod || 'DAY',
+      shiftType: effectiveTodayRecord.shiftType || 'NORMAL',
+      summary,
+    });
+
+    const updated: DailyRecord = {
+      ...effectiveTodayRecord,
+      clockOutTime: nowTime,
+      isBeforeWorkStart: false,
+      ...(autoOt.totalHours > 0
+        ? {
+            ot1_0: autoOt.ot1_0,
+            ot1_5: autoOt.ot1_5,
+            ot3_0: autoOt.ot3_0,
+          }
+        : {}),
+    };
+
+    const otMsg =
+      autoOt.totalHours > 0
+        ? ` · คำนวณ OT อัตโนมัติ ${autoOt.totalHours} ชม. (${autoOt.primaryMultiplierLabel})`
+        : '';
+    await onQuickSaveRecord(updated, `บันทึกออกงานวันนี้ ${nowTime} น.${otMsg}`);
+  };
+
+  const handleAttachPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !effectiveTodayRecord || !onQuickSaveRecord) return;
+
+    setIsUploadingPhoto(true);
+    try {
+      const compressed = await compressEvidencePhoto(file);
+      const updated: DailyRecord = {
+        ...effectiveTodayRecord,
+        evidencePhotoUrl: compressed.dataUrl,
+        isBeforeWorkStart: false,
+      };
+      await onQuickSaveRecord(updated, 'แนบรูปหลักฐานการทำงานวันนี้สำเร็จ');
+    } catch (err: any) {
+      if (onNotify) {
+        onNotify(err?.message || 'ไม่สามารถแนบรูปภาพได้ กรุณาลองใหม่');
+      }
+    } finally {
+      setIsUploadingPhoto(false);
+    }
+  };
+
+  // Build concise 1-line summary for today's Auto Clock-In card
+  const todaySummaryText = useMemo(() => {
+    const dateLabel = formatThaiShortDate(effectiveTodayRecord?.date || todayDateStr);
+    if (!effectiveTodayRecord) {
+      return `วันนี้ ${dateLabel}: พร้อมลงเวลาทำงาน`;
+    }
+
+    const parts: string[] = [];
+    if (effectiveTodayRecord.clockInTime) {
+      parts.push(`เข้า ${effectiveTodayRecord.clockInTime}`);
+    }
+    if (effectiveTodayRecord.clockOutTime) {
+      parts.push(`ออก ${effectiveTodayRecord.clockOutTime}`);
+    }
+    if (effectiveTodayRecord.evidencePhotoUrl) {
+      parts.push('แนบภาพแล้ว');
+    }
+
+    const otTotal = round2(
+      (Number(effectiveTodayRecord.ot1_5) || 0) +
+        (Number(effectiveTodayRecord.ot1_0) || 0) +
+        (Number(effectiveTodayRecord.ot2_0) || 0) +
+        (Number(effectiveTodayRecord.ot3_0) || 0)
+    );
+
+    if (parts.length === 0 && otTotal === 0) {
+      return `วันนี้ ${dateLabel}: ยังไม่ได้ลงเวลา · แตะปุ่มด้านบนเพื่อบันทึก`;
+    }
+
+    const otSuffix = otTotal > 0 ? ` (${otTotal} ชม. OT)` : '';
+    const joined = parts.length > 0 ? parts.join(' · ') : 'บันทึกแล้ว';
+    return `วันนี้ ${dateLabel}: ${joined}${otSuffix}`;
+  }, [effectiveTodayRecord, todayDateStr]);
+
   if (!records || records.length === 0) {
     return (
-      <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 sm:p-12 text-center border border-slate-200 dark:border-slate-800 shadow-sm max-w-lg mx-auto space-y-4 my-8">
-        <div className="w-14 h-14 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto shadow-inner">
+      <div className="bg-slate-950 rounded-3xl p-8 sm:p-12 text-center border border-slate-800 shadow-lg max-w-lg mx-auto space-y-4 my-8">
+        <div className="w-14 h-14 rounded-2xl bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center justify-center mx-auto">
           <CalendarIcon className="w-7 h-7" />
         </div>
         <div>
-          <h3 className="text-base sm:text-lg font-bold text-slate-800 dark:text-white">
+          <h3 className="text-base sm:text-lg font-bold text-white">
             ยังไม่ได้ระบุวันเริ่มทำงาน
           </h3>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
-            ในส่วนปฏิทินและบันทึกเวลาจะคืนค่าเป็นว่างไว้ กรุณาระบุวันเริ่มทำงานในเมนู "ตั้งค่า" เพื่อเริ่มคำนวณและแสดงผล
+          <p className="text-xs sm:text-sm text-slate-400 mt-1.5 leading-relaxed">
+            ในส่วนปฏิทินและบันทึกเวลาจะคืนค่าเป็นว่างไว้ กรุณาระบุวันเริ่มทำงานในเมนู &ldquo;ตั้งค่า&rdquo; เพื่อเริ่มคำนวณและแสดงผล
           </p>
         </div>
       </div>
@@ -50,307 +195,488 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors">
-      
-      {/* Calendar Header - Compact */}
-      <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-2.5 bg-slate-50/50 dark:bg-slate-800/40">
-        <div className="space-y-1">
-          {/* Row 1: Single-line Title (left) & Live Total OT Badge (right) */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <CalendarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <h3 className="text-[13px] sm:text-base font-bold text-slate-800 dark:text-white whitespace-nowrap truncate">
-                ปฏิทินกะและบันทึกชั่วโมงโอที
-              </h3>
-            </div>
+    <div className="space-y-2.5 sm:space-y-3 min-w-0">
+      {/* 1. Compact 2-Row Shift Calendar Header Card (Dark Neon) */}
+      <div className="bg-gradient-to-br from-slate-950 via-[#0f1428] to-slate-950 rounded-2xl p-2.5 sm:p-3 border border-indigo-500/25 shadow-lg shadow-slate-950/30 text-white space-y-2">
+        {/* Row 1: Cycle Range (left) + View Pay Slip CTA (right) */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <CalendarIcon className="w-4 h-4 text-cyan-400 shrink-0" />
+            <h2 className="text-xs sm:text-sm font-bold text-white truncate">
+              {cycleLabel ? `รอบ ${cycleLabel}` : 'ปฏิทินกะทำงาน'}
+            </h2>
+          </div>
 
-            {/* Live Total OT Hours Summary Badge for Active Cycle */}
-            <div
-              title={`ยอดรวมชั่วโมงโอทีทั้งหมดในรอบบิลนี้ (${summary.totalOtHours} ชั่วโมง)`}
-              className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/30 dark:border-emerald-400/30 text-emerald-700 dark:text-emerald-300 shrink-0 whitespace-nowrap"
+          {onOpenPaySlip && (
+            <button
+              type="button"
+              onClick={onOpenPaySlip}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-slate-700/90 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <div className="flex items-baseline gap-1 text-[11px] sm:text-sm leading-none">
-                <span className="font-semibold text-emerald-700/90 dark:text-emerald-300/90">
-                  OT รวม:
-                </span>
-                <span className="font-extrabold font-mono tabular-nums text-emerald-800 dark:text-white text-xs sm:text-base">
-                  {summary.totalOtHours}
-                </span>
-                <span className="text-[10.5px] sm:text-xs font-semibold text-emerald-700/90 dark:text-emerald-300/90">
-                  ชม.
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Row 2: Shift Badge + Short Subtitle (+ Day/Night indicator if shift work enabled) */}
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-w-0">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap shrink-0">
-                กะ {settings.shiftGroup}
-              </span>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                คลิกที่ช่องวันที่เพื่อบันทึกหรือแก้ไข OT หรือวันลา
-              </p>
-            </div>
-
-            {settings.shiftWorkEnabled && (
-              <div className="flex items-center gap-1.5 text-[10px] shrink-0">
-                <span className="inline-flex items-center gap-0.5 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded border border-amber-200 dark:border-amber-800 font-semibold whitespace-nowrap">
-                  🌞 Day
-                </span>
-                <span className="inline-flex items-center gap-0.5 bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 px-1.5 py-0.5 rounded border border-purple-200 dark:border-purple-800 font-semibold whitespace-nowrap">
-                  🌙 Night
-                </span>
-              </div>
-            )}
-          </div>
+              <ReceiptText className="w-3 h-3 text-indigo-300 shrink-0" />
+              <span>ดูสลิปเงินเดือน</span>
+            </button>
+          )}
         </div>
 
-        {/* Calendar Status Legend Pills (Even 3×2 Grid on Mobile, 6×1 on Desktop) */}
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-800/80">
-          <span className="flex items-center justify-center gap-1 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-1.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span> 1.5x
-          </span>
-          <span className="flex items-center justify-center gap-1 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 px-1.5 py-1 rounded-md border border-blue-200 dark:border-blue-800 text-[11px] font-semibold whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0"></span> 1.0x
-          </span>
-          <span className="flex items-center justify-center gap-1 bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 px-1.5 py-1 rounded-md border border-rose-200 dark:border-rose-800 text-[11px] font-semibold whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span> ป่วย (E)
-          </span>
-          <span className="flex items-center justify-center gap-1 bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 px-1.5 py-1 rounded-md border border-orange-200 dark:border-orange-800 text-[11px] font-semibold whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0"></span> กิจ (D)
-          </span>
-          <span className="flex items-center justify-center gap-1 bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 px-1.5 py-1 rounded-md border border-teal-200 dark:border-teal-800 text-[11px] font-semibold whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-teal-500 shrink-0"></span> พักร้อน (J)
-          </span>
-          <span className="flex items-center justify-center gap-1 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 px-1.5 py-1 rounded-md border border-amber-200 dark:border-amber-800 text-[11px] font-semibold whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"></span> หยุด (H)
-          </span>
+        {/* Row 2: Shift Info (left) + Live Total OT Hours Badge (right) */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-300 min-w-0 truncate">
+            <span className="font-bold text-emerald-300 whitespace-nowrap">
+              กะ {settings.shiftGroup}
+            </span>
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            <span className="truncate text-slate-300">
+              {settings.shiftWorkEnabled ? 'สลับ Day/Night' : 'เวลาปกติ'}
+            </span>
+          </div>
+
+          <div
+            title={`ยอดรวมชั่วโมงโอทีทั้งหมดในรอบบิลนี้ (${summary.totalOtHours} ชั่วโมง)`}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 shrink-0 whitespace-nowrap"
+          >
+            <Clock className="w-3 h-3 text-emerald-400 shrink-0" />
+            <span className="text-[11px] font-semibold text-emerald-300/90">OT รวม:</span>
+            <span className="text-xs font-extrabold font-mono tabular-nums text-white">
+              {summary.totalOtHours}
+            </span>
+            <span className="text-[10.5px] font-semibold text-emerald-300/90">ชม.</span>
+          </div>
         </div>
       </div>
 
-      {/* 3: Calendar Grid (จัดตำแหน่ง วัน-วันที่ ให้ตรงตามวันในสัปดาห์อย่างถูกต้อง) */}
-      <div className="p-2 sm:p-4">
-        {/* Day of Week Header on Mobile & Desktop */}
-        <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-2 text-center text-[10px] sm:text-xs font-bold">
-          <div className="text-rose-600 dark:text-rose-400 bg-rose-50/80 dark:bg-rose-950/40 py-1 rounded-lg border border-rose-100 dark:border-rose-900/40">อา.</div>
-          <div className="text-slate-700 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/60 py-1 rounded-lg">จ.</div>
-          <div className="text-slate-700 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/60 py-1 rounded-lg">อ.</div>
-          <div className="text-slate-700 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/60 py-1 rounded-lg">พ.</div>
-          <div className="text-slate-700 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/60 py-1 rounded-lg">พฤ.</div>
-          <div className="text-slate-700 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/60 py-1 rounded-lg">ศ.</div>
-          <div className="text-purple-600 dark:text-purple-400 bg-purple-50/80 dark:bg-purple-950/40 py-1 rounded-lg border border-purple-100 dark:border-purple-900/40">ส.</div>
-        </div>
-
-        {/* 7-Column Grid with Alignment Padding */}
-        <div className="grid grid-cols-7 gap-1 sm:gap-2">
-          {/* Leading Empty Slots for proper Day-of-Week Alignment (อา. -> ส.) */}
-          {leadingPadding > 0 && Array.from({ length: leadingPadding }).map((_, idx) => (
-            <div
-              key={`pad-start-${idx}`}
-              className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[84px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-200/60 dark:border-slate-800/50 bg-slate-50/30 dark:bg-slate-900/20 pointer-events-none select-none flex items-center justify-center"
-            >
-              <span className="text-[10px] text-slate-300 dark:text-slate-700 font-mono">
-                •
+      {/* 2. Auto Clock-In Card ("ลงเวลาทำงานอัตโนมัติ") with Emerald-to-Purple Gradient Border */}
+      {effectiveTodayRecord && onQuickSaveRecord && (
+        <div className="p-[1px] rounded-2xl bg-gradient-to-r from-emerald-500/70 via-cyan-500/45 to-purple-500/70 shadow-lg shadow-slate-950/30">
+          <div className="bg-slate-950/95 rounded-[15px] p-2.5 sm:p-3 space-y-2">
+            {/* Micro-header */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] sm:text-xs font-bold text-slate-100 tracking-tight">
+                ลงเวลาทำงานอัตโนมัติ
+              </span>
+              <span className="text-[11px] font-mono tabular-nums font-semibold text-emerald-300/90">
+                {liveTimeHHmm} น.
               </span>
             </div>
-          ))}
 
-          {records.map((r) => {
-            const dateObj = new Date(r.date + 'T00:00:00');
-            const dayOfWeekIdx = dateObj.getDay();
-            const thaiDays = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
-            const dowThai = thaiDays[dayOfWeekIdx];
-            const thaiMonthAbbr = dateObj.toLocaleDateString('th-TH', { month: 'short' });
-
-            const isWeekend = dayOfWeekIdx === 0 || dayOfWeekIdx === 6;
-            const isHoliday = r.shiftType === 'H';
-            const isSick = r.shiftType === 'E';
-            const isPersonal = r.shiftType === 'D';
-            const isVacation = r.shiftType === 'J';
-            const isLeave = isSick || isPersonal || isVacation;
-
-            const ot1_5 = Number(r.ot1_5) || 0;
-            const ot1_0 = Number(r.ot1_0) || 0;
-            const ot3_0 = Number(r.ot3_0) || 0;
-            const totalDayHours = ot1_5 + ot1_0 + ot3_0;
-            const isNight = r.shiftPeriod === 'NIGHT';
-            
-            const dayEarn = (ot1_5 * summary.ot1_5_rate) + (ot1_0 * summary.ot1_0_rate) + (ot3_0 * summary.ot3_0_rate);
-
-            const isBeforeStart = Boolean(r.isBeforeWorkStart || (settings.workStartDate && r.date < settings.workStartDate));
-            const isAfterLatest = Boolean(latestDate && r.date > latestDate);
-            const isOutOfRange = isBeforeStart || isAfterLatest;
-
-            return (
-              <div
-                key={r.id}
-                onClick={() => {
-                  if (!isOutOfRange) onSelectDate(r);
-                }}
-                className={`min-w-0 overflow-hidden min-h-[72px] sm:min-h-[84px] rounded-lg p-1 sm:p-1.5 border transition-all duration-150 flex flex-col justify-between relative group ${
-                  isOutOfRange
-                    ? 'bg-slate-100/70 dark:bg-slate-900/40 border-dashed border-slate-300 dark:border-slate-800 opacity-40 cursor-not-allowed'
-                    : 'cursor-pointer hover:shadow-md hover:-translate-y-0.5 ' + (
-                        totalDayHours > 0
-                          ? 'bg-gradient-to-br from-white to-emerald-50/50 dark:from-slate-900 dark:to-emerald-950/30 border-emerald-300 dark:border-emerald-700'
-                          : isSick
-                          ? 'bg-rose-50/60 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900'
-                          : isPersonal
-                          ? 'bg-orange-50/60 dark:bg-orange-950/30 border-orange-200 dark:border-orange-900'
-                          : isVacation
-                          ? 'bg-teal-50/60 dark:bg-teal-950/30 border-teal-200 dark:border-teal-900'
-                          : isHoliday
-                          ? 'bg-amber-50/50 dark:bg-amber-950/25 border-amber-200 dark:border-amber-900'
-                          : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700/80 hover:border-indigo-300 dark:hover:border-indigo-600'
-                      )
-                }`}
+            {/* 3-Column Action Grid */}
+            <div className="grid grid-cols-3 gap-2">
+              {/* 1. Clock In (Emerald) */}
+              <button
+                type="button"
+                onClick={handleClockIn}
+                className="min-w-0 min-h-[62px] rounded-xl px-2 py-2 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/60 active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer"
               >
-                {/* Card Top: Day Number (วันที่) & Day of Week (วัน) & Shift Badge */}
-                <div className="flex items-start justify-between gap-0.5">
-                  <div className="flex items-baseline gap-1">
-                    <span className={`text-xs sm:text-sm font-black leading-none ${
-                      isOutOfRange ? 'text-slate-400 dark:text-slate-500' : isSick ? 'text-rose-600 dark:text-rose-400' : isPersonal ? 'text-orange-600 dark:text-orange-400' : isVacation ? 'text-teal-600 dark:text-teal-400' : isHoliday ? 'text-amber-700 dark:text-amber-400' : isWeekend ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-800 dark:text-slate-100'
-                    }`}>
-                      {r.dayNumber}
+                <div className="flex items-center gap-1 text-emerald-300">
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[11px] sm:text-xs font-bold whitespace-nowrap">
+                    บันทึกเข้างาน
+                  </span>
+                </div>
+                <span
+                  className={`text-[11px] sm:text-xs font-mono tabular-nums font-bold ${
+                    effectiveTodayRecord.clockInTime ? 'text-emerald-200' : 'text-emerald-400/70'
+                  }`}
+                >
+                  {effectiveTodayRecord.clockInTime
+                    ? `${effectiveTodayRecord.clockInTime} น.`
+                    : 'แตะลงเวลา'}
+                </span>
+              </button>
+
+              {/* 2. Clock Out (Indigo) */}
+              <button
+                type="button"
+                onClick={handleClockOut}
+                className="min-w-0 min-h-[62px] rounded-xl px-2 py-2 bg-indigo-950/45 hover:bg-indigo-900/55 border border-indigo-500/60 active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer"
+              >
+                <div className="flex items-center gap-1 text-indigo-300">
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[11px] sm:text-xs font-bold whitespace-nowrap">
+                    บันทึกออกงาน
+                  </span>
+                </div>
+                <span
+                  className={`text-[11px] sm:text-xs font-mono tabular-nums font-bold ${
+                    effectiveTodayRecord.clockOutTime ? 'text-indigo-200' : 'text-indigo-400/70'
+                  }`}
+                >
+                  {effectiveTodayRecord.clockOutTime
+                    ? `${effectiveTodayRecord.clockOutTime} น.`
+                    : 'แตะลงเวลา'}
+                </span>
+              </button>
+
+              {/* 3. Attach Evidence Photo (Dark Slate) */}
+              <button
+                type="button"
+                disabled={isUploadingPhoto}
+                onClick={() => fileInputRef.current?.click()}
+                className="min-w-0 min-h-[62px] rounded-xl px-2 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-700/90 active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer disabled:opacity-60"
+              >
+                {isUploadingPhoto ? (
+                  <>
+                    <Loader2 className="w-4 h-4 text-purple-400 animate-spin" />
+                    <span className="text-[10.5px] font-semibold text-slate-300 whitespace-nowrap">
+                      กำลังบีบอัด...
                     </span>
-                    <span className={`text-[8px] sm:text-[9.5px] font-bold ${
-                      dayOfWeekIdx === 0 ? 'text-rose-500' : dayOfWeekIdx === 6 ? 'text-purple-500' : 'text-slate-400 dark:text-slate-500'
-                    }`}>
-                      {dowThai}
-                    </span>
-                    {r.dayNumber === 1 && (
-                      <span className="text-[7px] sm:text-[7.5px] font-extrabold px-1 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 leading-tight">
-                        {thaiMonthAbbr}
+                  </>
+                ) : effectiveTodayRecord.evidencePhotoUrl ? (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      <img
+                        src={effectiveTodayRecord.evidencePhotoUrl}
+                        alt="รูปหลักฐานวันนี้"
+                        referrerPolicy="no-referrer"
+                        className="w-5 h-5 rounded object-cover border border-emerald-400/60 shrink-0"
+                      />
+                      <span className="text-[11px] font-bold text-emerald-300 whitespace-nowrap inline-flex items-center gap-0.5">
+                        แนบรูปแล้ว
+                        <Check className="w-3 h-3 shrink-0" />
                       </span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                      แตะเพื่อเปลี่ยนรูป
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-1 text-purple-300">
+                      <Camera className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-[11px] sm:text-xs font-bold whitespace-nowrap">
+                        แนบรูปหลักฐาน
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                      กล้อง / แกลเลอรี
+                    </span>
+                  </>
+                )}
+              </button>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleAttachPhotoChange}
+                className="hidden"
+                aria-label="แนบรูปหลักฐานการทำงานวันนี้"
+              />
+            </div>
+
+            {/* Compact 1-line status summary underneath (tappable to open today's modal) */}
+            <button
+              type="button"
+              onClick={() => onSelectDate(effectiveTodayRecord)}
+              className="w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800/90 transition-colors cursor-pointer"
+            >
+              <p className="text-[11px] text-slate-300 font-mono tabular-nums truncate">
+                {todaySummaryText}
+              </p>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Main Dark Neon Calendar Card (Tight 8-Pill Legend + 7-Column Grid) */}
+      <div className="bg-slate-950 rounded-2xl shadow-lg shadow-slate-950/25 border border-slate-800 overflow-hidden">
+        {/* Tight 2-Row Flex-Wrap 8-Pill Legend Strip */}
+        <div className="px-2.5 py-2 sm:px-3.5 sm:py-2.5 border-b border-slate-800/90 bg-slate-900/60">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold whitespace-nowrap">
+              <span>🌞</span>
+              <span>Day</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-300 border border-purple-500/30 font-semibold whitespace-nowrap">
+              <span>🌙</span>
+              <span>Night</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold whitespace-nowrap">
+              1.5x
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold whitespace-nowrap">
+              1.0x
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold whitespace-nowrap">
+              ป่วย (E)
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-orange-500/15 text-orange-300 border border-orange-500/30 font-semibold whitespace-nowrap">
+              กิจ (D)
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-teal-500/15 text-teal-300 border border-teal-500/30 font-semibold whitespace-nowrap">
+              พักร้อน (J)
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-400/30 font-semibold whitespace-nowrap">
+              หยุด (H)
+            </span>
+          </div>
+        </div>
+
+        {/* 7-Column Calendar Grid */}
+        <div className="p-2 sm:p-3.5">
+          {/* Day of Week Header */}
+          <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-1.5 text-center text-[10px] sm:text-xs font-bold">
+            <div className="text-rose-400 bg-rose-950/40 py-1 rounded-lg border border-rose-900/50">อา.</div>
+            <div className="text-slate-300 bg-slate-900 py-1 rounded-lg border border-slate-800/80">จ.</div>
+            <div className="text-slate-300 bg-slate-900 py-1 rounded-lg border border-slate-800/80">อ.</div>
+            <div className="text-slate-300 bg-slate-900 py-1 rounded-lg border border-slate-800/80">พ.</div>
+            <div className="text-slate-300 bg-slate-900 py-1 rounded-lg border border-slate-800/80">พฤ.</div>
+            <div className="text-slate-300 bg-slate-900 py-1 rounded-lg border border-slate-800/80">ศ.</div>
+            <div className="text-purple-400 bg-purple-950/40 py-1 rounded-lg border border-purple-900/50">ส.</div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 sm:gap-2">
+            {/* Leading Empty Slots */}
+            {leadingPadding > 0 &&
+              Array.from({ length: leadingPadding }).map((_, idx) => (
+                <div
+                  key={`pad-start-${idx}`}
+                  className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[86px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-800/60 bg-slate-900/25 pointer-events-none select-none flex items-center justify-center"
+                >
+                  <span className="text-[10px] text-slate-700 font-mono">•</span>
+                </div>
+              ))}
+
+            {records.map((r) => {
+              const dateObj = new Date(r.date + 'T00:00:00');
+              const dayOfWeekIdx = dateObj.getDay();
+              const thaiDays = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+              const dowThai = thaiDays[dayOfWeekIdx];
+              const thaiMonthAbbr = dateObj.toLocaleDateString('th-TH', { month: 'short' });
+
+              const isToday = r.date === todayDateStr;
+              const isWeekend = dayOfWeekIdx === 0 || dayOfWeekIdx === 6;
+              const isHoliday = r.shiftType === 'H';
+              const isSick = r.shiftType === 'E';
+              const isPersonal = r.shiftType === 'D';
+              const isVacation = r.shiftType === 'J';
+              const isLeave = isSick || isPersonal || isVacation;
+
+              const ot1_5 = Number(r.ot1_5) || 0;
+              const ot1_0 = Number(r.ot1_0) || 0;
+              const ot3_0 = Number(r.ot3_0) || 0;
+              const totalDayHours = ot1_5 + ot1_0 + ot3_0;
+              const isNight = r.shiftPeriod === 'NIGHT';
+              const hasPhoto = Boolean(r.evidencePhotoUrl);
+
+              const dayEarn =
+                ot1_5 * summary.ot1_5_rate +
+                ot1_0 * summary.ot1_0_rate +
+                ot3_0 * summary.ot3_0_rate;
+
+              const isBeforeStart = Boolean(
+                r.isBeforeWorkStart || (settings.workStartDate && r.date < settings.workStartDate)
+              );
+              const isAfterLatest = Boolean(latestDate && r.date > latestDate);
+              const isOutOfRange = isBeforeStart || isAfterLatest;
+
+              return (
+                <div
+                  key={r.id}
+                  onClick={() => {
+                    if (!isOutOfRange) onSelectDate(r);
+                  }}
+                  className={`min-w-0 overflow-hidden min-h-[72px] sm:min-h-[86px] rounded-lg p-1 sm:p-1.5 border transition-all duration-150 flex flex-col justify-between relative group ${
+                    isOutOfRange
+                      ? 'bg-slate-900/40 border-dashed border-slate-800/80 opacity-40 cursor-not-allowed'
+                      : 'cursor-pointer hover:-translate-y-0.5 ' +
+                        (isToday ? 'ring-1 ring-emerald-400/80 ' : '') +
+                        (totalDayHours > 0
+                          ? 'bg-gradient-to-br from-slate-900 to-emerald-950/50 border-emerald-500/50 hover:border-emerald-400'
+                          : isSick
+                          ? 'bg-rose-950/35 border-rose-800/70 hover:border-rose-600'
+                          : isPersonal
+                          ? 'bg-orange-950/35 border-orange-800/70 hover:border-orange-600'
+                          : isVacation
+                          ? 'bg-teal-950/35 border-teal-800/70 hover:border-teal-600'
+                          : isHoliday
+                          ? 'bg-amber-950/30 border-amber-800/70 hover:border-amber-600'
+                          : 'bg-slate-900/90 border-slate-800 hover:border-indigo-500/70')
+                  }`}
+                >
+                  {/* Top Row: Day Number + DOW + Shift/Status Badge */}
+                  <div className="flex items-start justify-between gap-0.5">
+                    <div className="flex items-baseline gap-0.5 sm:gap-1 min-w-0">
+                      <span
+                        className={`text-xs sm:text-sm font-black leading-none font-mono tabular-nums ${
+                          isOutOfRange
+                            ? 'text-slate-500'
+                            : isToday
+                            ? 'text-emerald-300'
+                            : isSick
+                            ? 'text-rose-400'
+                            : isPersonal
+                            ? 'text-orange-400'
+                            : isVacation
+                            ? 'text-teal-400'
+                            : isHoliday
+                            ? 'text-amber-300'
+                            : isWeekend
+                            ? 'text-indigo-300'
+                            : 'text-slate-100'
+                        }`}
+                      >
+                        {r.dayNumber}
+                      </span>
+                      <span
+                        className={`text-[8px] sm:text-[9.5px] font-bold ${
+                          dayOfWeekIdx === 0
+                            ? 'text-rose-400'
+                            : dayOfWeekIdx === 6
+                            ? 'text-purple-400'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {dowThai}
+                      </span>
+                      {r.dayNumber === 1 && (
+                        <span className="text-[7px] sm:text-[7.5px] font-extrabold px-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700/70 leading-tight">
+                          {thaiMonthAbbr}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-0.5 min-w-0 shrink">
+                      {isBeforeStart ? (
+                        <span className="text-[7px] px-0.5 rounded bg-slate-800 text-slate-500 font-semibold truncate max-w-full">
+                          ก่อนเริ่ม
+                        </span>
+                      ) : isAfterLatest ? (
+                        <span className="text-[7.5px] px-0.5 text-slate-600 font-semibold">-</span>
+                      ) : (
+                        <>
+                          {settings.shiftWorkEnabled && (
+                            <span
+                              className={`text-[8px] font-bold px-0.5 rounded leading-tight ${
+                                isNight
+                                  ? 'bg-purple-900/90 text-purple-200'
+                                  : 'bg-amber-900/70 text-amber-200'
+                              }`}
+                            >
+                              {isNight ? '🌙' : '🌞'}
+                            </span>
+                          )}
+                          {isHoliday && (
+                            <span className="text-[8px] px-1 rounded bg-amber-950 text-amber-300 font-bold border border-amber-700/70">
+                              H
+                            </span>
+                          )}
+                          {isSick && (
+                            <span className="text-[8px] px-1 rounded bg-rose-950 text-rose-300 font-bold border border-rose-700/70">
+                              E
+                            </span>
+                          )}
+                          {isPersonal && (
+                            <span className="text-[8px] px-1 rounded bg-orange-950 text-orange-300 font-bold border border-orange-700/70">
+                              D
+                            </span>
+                          )}
+                          {isVacation && (
+                            <span className="text-[8px] px-1 rounded bg-teal-950 text-teal-300 font-bold border border-teal-700/70">
+                              J
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Middle: OT Badges or Clock-In Indicator */}
+                  <div className="my-0.5">
+                    {isBeforeStart ? (
+                      <div className="text-[8px] text-slate-600 text-center py-0.5 truncate">
+                        ก่อนเริ่มงาน
+                      </div>
+                    ) : totalDayHours > 0 ? (
+                      <div className="space-y-0.5">
+                        {ot1_5 > 0 && (
+                          <div className="text-[7.5px] sm:text-[9px] font-bold px-0.5 sm:px-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center justify-between font-mono tabular-nums">
+                            <span>1.5x</span>
+                            <span>{ot1_5}h</span>
+                          </div>
+                        )}
+                        {ot1_0 > 0 && (
+                          <div className="text-[7.5px] sm:text-[9px] font-bold px-0.5 sm:px-1 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center justify-between font-mono tabular-nums">
+                            <span>1.0x</span>
+                            <span>{ot1_0}h</span>
+                          </div>
+                        )}
+                        {ot3_0 > 0 && (
+                          <div className="text-[7.5px] sm:text-[9px] font-bold px-0.5 sm:px-1 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 flex items-center justify-between font-mono tabular-nums">
+                            <span>3.0x</span>
+                            <span>{ot3_0}h</span>
+                          </div>
+                        )}
+                      </div>
+                    ) : r.clockInTime || r.clockOutTime ? (
+                      <div className="text-[7.5px] sm:text-[8.5px] font-mono tabular-nums text-cyan-300/90 text-center truncate">
+                        {r.clockInTime || '--:--'}
+                        {r.clockOutTime ? `-${r.clockOutTime}` : ''}
+                      </div>
+                    ) : (
+                      <div className="text-[8px] sm:text-[9px] text-slate-600 text-center py-0.5 group-hover:text-indigo-400 font-medium truncate">
+                        {r.holidayName
+                          ? r.holidayName.slice(0, 5)
+                          : isLeave
+                          ? isSick
+                            ? 'ป่วย'
+                            : isPersonal
+                            ? 'กิจ'
+                            : 'พักร้อน'
+                          : '+ OT'}
+                      </div>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-0.5 min-w-0 shrink">
+                  {/* Bottom: Earn Amount + Bottom-Right Camera Icon (📷) if Evidence Photo Attached */}
+                  <div className="pt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-0.5 text-[7.5px] sm:text-[9px]">
                     {isBeforeStart ? (
-                      <span className="text-[7px] sm:text-[7.5px] px-0.5 sm:px-1 rounded bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-semibold border border-slate-300 dark:border-slate-700 truncate max-w-full">
-                        ก่อนเริ่มงาน
-                      </span>
-                    ) : isAfterLatest ? (
-                      <span className="text-[7.5px] px-1 rounded bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 font-semibold">
-                        -
+                      <span className="text-slate-600 truncate">ยังไม่เริ่ม</span>
+                    ) : dayEarn > 0 ? (
+                      <span className="font-bold text-emerald-400 truncate font-mono tabular-nums">
+                        {isMoneyHidden
+                          ? `+฿${MONEY_MASK}`
+                          : `+฿${dayEarn >= 1000 ? Math.round(dayEarn) : formatCurrency(dayEarn)}`}
                       </span>
                     ) : (
-                      <>
-                        {settings.shiftWorkEnabled && (
-                          <span className={`text-[8px] font-bold px-0.5 rounded leading-tight ${
-                            isNight
-                              ? 'bg-purple-900 text-purple-200'
-                              : 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
-                          }`}>
-                            {isNight ? '🌙' : '🌞'}
-                          </span>
-                        )}
+                      <span className="text-slate-500 truncate">
+                        {r.shiftType === 'NORMAL' ? 'ปกติ' : '-'}
+                      </span>
+                    )}
 
-                        {isHoliday && (
-                          <span className="text-[8px] px-1 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-bold border border-amber-300 dark:border-amber-800">
-                            H
-                          </span>
-                        )}
-                        {isSick && (
-                          <span className="text-[8px] px-1 rounded bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 font-bold border border-rose-300 dark:border-rose-800">
-                            E
-                          </span>
-                        )}
-                        {isPersonal && (
-                          <span className="text-[8px] px-1 rounded bg-orange-100 dark:bg-orange-950 text-orange-800 dark:text-orange-300 font-bold border border-orange-300 dark:border-orange-800">
-                            D
-                          </span>
-                        )}
-                        {isVacation && (
-                          <span className="text-[8px] px-1 rounded bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 font-bold border border-teal-300 dark:border-teal-800">
-                            J
-                          </span>
-                        )}
-                      </>
+                    {!isBeforeStart && (
+                      hasPhoto ? (
+                        <span
+                          title="มีรูปหลักฐานการทำงาน"
+                          aria-label="มีรูปหลักฐานการทำงาน"
+                          className="text-[9px] sm:text-[10px] leading-none shrink-0"
+                        >
+                          📷
+                        </span>
+                      ) : (
+                        <span className="text-slate-700 group-hover:text-indigo-400 shrink-0">
+                          <Plus className="w-2 sm:w-2.5 h-2 sm:h-2.5" />
+                        </span>
+                      )
                     )}
                   </div>
                 </div>
+              );
+            })}
 
-                {/* Card Middle: Overtime Indicator */}
-                <div className="my-0.5">
-                  {isBeforeStart ? (
-                    <div className="text-[8px] text-slate-400 dark:text-slate-500 text-center py-0.5 truncate font-medium">
-                      ก่อนวันเริ่มงาน
-                    </div>
-                  ) : totalDayHours > 0 ? (
-                    <div className="space-y-0.5">
-                      {ot1_5 > 0 && (
-                        <div className="text-[7.5px] sm:text-[9px] font-bold px-0.5 sm:px-1 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 flex items-center justify-between">
-                          <span>1.5x</span>
-                          <span>{ot1_5}h</span>
-                        </div>
-                      )}
-                      {ot1_0 > 0 && (
-                        <div className="text-[7.5px] sm:text-[9px] font-bold px-0.5 sm:px-1 rounded bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 flex items-center justify-between">
-                          <span>1.0x</span>
-                          <span>{ot1_0}h</span>
-                        </div>
-                      )}
-                      {ot3_0 > 0 && (
-                        <div className="text-[7.5px] sm:text-[9px] font-bold px-0.5 sm:px-1 rounded bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-300 flex items-center justify-between">
-                          <span>3.0x</span>
-                          <span>{ot3_0}h</span>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="text-[8.5px] sm:text-[9px] text-slate-300 dark:text-slate-600 text-center py-0.5 group-hover:text-indigo-500 font-medium truncate">
-                      {r.holidayName ? r.holidayName.slice(0, 5) : isLeave ? (isSick ? 'ป่วย' : isPersonal ? 'กิจ' : 'พักร้อน') : '+ OT'}
-                    </div>
-                  )}
+            {/* Trailing Empty Slots */}
+            {trailingPadding > 0 &&
+              Array.from({ length: trailingPadding }).map((_, idx) => (
+                <div
+                  key={`pad-end-${idx}`}
+                  className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[86px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-800/60 bg-slate-900/25 pointer-events-none select-none flex items-center justify-center"
+                >
+                  <span className="text-[10px] text-slate-700 font-mono">•</span>
                 </div>
-
-                {/* Card Bottom: Earn Amount */}
-                <div className="pt-0.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[7.5px] sm:text-[9px]">
-                  {isBeforeStart ? (
-                    <span className="text-slate-400 dark:text-slate-600 truncate">
-                      ยังไม่เริ่มงาน
-                    </span>
-                  ) : dayEarn > 0 ? (
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400 truncate font-mono tabular-nums">
-                      {isMoneyHidden
-                        ? `+฿${MONEY_MASK}`
-                        : `+฿${dayEarn >= 1000 ? Math.round(dayEarn) : formatCurrency(dayEarn)}`}
-                    </span>
-                  ) : (
-                    <span className="text-slate-400 dark:text-slate-500 truncate">
-                      {r.shiftType === 'NORMAL' ? 'ปกติ' : '-'}
-                    </span>
-                  )}
-
-                  {!isBeforeStart && (
-                    <span className="text-slate-300 dark:text-slate-600 group-hover:text-indigo-500 shrink-0">
-                      <Plus className="w-2 sm:w-2.5 h-2 sm:h-2.5" />
-                    </span>
-                  )}
-                </div>
-
-              </div>
-            );
-          })}
-
-          {/* Trailing Empty Slots to complete the grid */}
-          {trailingPadding > 0 && Array.from({ length: trailingPadding }).map((_, idx) => (
-            <div
-              key={`pad-end-${idx}`}
-              className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[84px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-200/60 dark:border-slate-800/50 bg-slate-50/30 dark:bg-slate-900/20 pointer-events-none select-none flex items-center justify-center"
-            >
-              <span className="text-[10px] text-slate-300 dark:text-slate-700 font-mono">
-                •
-              </span>
-            </div>
-          ))}
+              ))}
+          </div>
         </div>
       </div>
-
     </div>
   );
 };

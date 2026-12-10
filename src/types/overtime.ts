@@ -31,6 +31,9 @@ export interface DailyRecord {
   note?: string;
   startTime?: string;
   endTime?: string;
+  clockInTime?: string; // HH:mm
+  clockOutTime?: string; // HH:mm
+  evidencePhotoUrl?: string; // Compressed JPEG data URL
   mealAllowance?: number;
   shiftAllowanceDay?: number;
 }

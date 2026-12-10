@@ -67,8 +67,26 @@ export function buildSettingsFromRemote(
  * Point 3: Sanitize a DailyRecord and merge it into the cycle record list
  * matching by `date` or `id`, preserving existing `id`, or appending & sorting by `date`.
  */
+const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function sanitizeTimeHHmm(raw?: string | null): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return HHMM_REGEX.test(trimmed) ? trimmed : undefined;
+}
+
+export function sanitizeEvidencePhotoUrl(raw?: string | null): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('data:image/') || trimmed.length > 36000) return undefined;
+  return trimmed;
+}
+
 export function sanitizeDailyRecord(updated: DailyRecord): DailyRecord {
-  return {
+  const clockInTime = sanitizeTimeHHmm(updated.clockInTime);
+  const clockOutTime = sanitizeTimeHHmm(updated.clockOutTime);
+  const evidencePhotoUrl = sanitizeEvidencePhotoUrl(updated.evidencePhotoUrl);
+  const cleaned: DailyRecord = {
     ...updated,
     ot1_0: Number(updated.ot1_0) || 0,
     ot1_5: Number(updated.ot1_5) || 0,
@@ -76,6 +94,22 @@ export function sanitizeDailyRecord(updated: DailyRecord): DailyRecord {
     ot3_0: Number(updated.ot3_0) || 0,
     isBeforeWorkStart: false,
   };
+  if (clockInTime) {
+    cleaned.clockInTime = clockInTime;
+  } else {
+    delete cleaned.clockInTime;
+  }
+  if (clockOutTime) {
+    cleaned.clockOutTime = clockOutTime;
+  } else {
+    delete cleaned.clockOutTime;
+  }
+  if (evidencePhotoUrl) {
+    cleaned.evidencePhotoUrl = evidencePhotoUrl;
+  } else {
+    delete cleaned.evidencePhotoUrl;
+  }
+  return cleaned;
 }
 
 export function applyUpdatedRecordToCycle(

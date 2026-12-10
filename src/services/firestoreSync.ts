@@ -431,25 +431,42 @@ export async function saveUserCycle(
   try {
     const docRef = doc(db, 'users', userId, 'cycles', cycleKey);
 
-    // Sanitize records ensuring exact data fidelity
-    const cleanRecords = records.map((r) => ({
-      id: String(r.id),
-      date: String(r.date),
-      dayOfWeek: String(r.dayOfWeek),
-      dayNumber: Number(r.dayNumber),
-      shiftType: r.shiftType,
-      shiftPeriod: r.shiftPeriod || 'DAY',
-      isSaturdayOff: Boolean(r.isSaturdayOff),
-      isBeforeWorkStart: Boolean(r.isBeforeWorkStart),
-      holidayName: r.holidayName || '',
-      ot1_0: Number(r.ot1_0) || 0,
-      ot1_5: Number(r.ot1_5) || 0,
-      ot2_0: Number(r.ot2_0) || 0,
-      ot3_0: Number(r.ot3_0) || 0,
-      note: r.note || '',
-      mealAllowance: Number(r.mealAllowance) || 0,
-      shiftAllowanceDay: Number(r.shiftAllowanceDay) || 0,
-    }));
+    // Sanitize records ensuring exact data fidelity and volumetric safety for Firestore 1MB doc limit
+    const hhmmPattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
+    const cleanRecords = records.slice(0, 40).map((r) => {
+      const entry: Record<string, any> = {
+        id: String(r.id).slice(0, 128),
+        date: String(r.date).slice(0, 10),
+        dayOfWeek: String(r.dayOfWeek).slice(0, 16),
+        dayNumber: Number(r.dayNumber) || 1,
+        shiftType: r.shiftType,
+        shiftPeriod: r.shiftPeriod || 'DAY',
+        isSaturdayOff: Boolean(r.isSaturdayOff),
+        isBeforeWorkStart: Boolean(r.isBeforeWorkStart),
+        holidayName: String(r.holidayName || '').slice(0, 100),
+        ot1_0: Number(r.ot1_0) || 0,
+        ot1_5: Number(r.ot1_5) || 0,
+        ot2_0: Number(r.ot2_0) || 0,
+        ot3_0: Number(r.ot3_0) || 0,
+        note: String(r.note || '').slice(0, 300),
+        mealAllowance: Number(r.mealAllowance) || 0,
+        shiftAllowanceDay: Number(r.shiftAllowanceDay) || 0,
+      };
+      if (typeof r.clockInTime === 'string' && hhmmPattern.test(r.clockInTime.trim())) {
+        entry.clockInTime = r.clockInTime.trim();
+      }
+      if (typeof r.clockOutTime === 'string' && hhmmPattern.test(r.clockOutTime.trim())) {
+        entry.clockOutTime = r.clockOutTime.trim();
+      }
+      if (
+        typeof r.evidencePhotoUrl === 'string' &&
+        r.evidencePhotoUrl.startsWith('data:image/') &&
+        r.evidencePhotoUrl.length <= 36000
+      ) {
+        entry.evidencePhotoUrl = r.evidencePhotoUrl;
+      }
+      return entry;
+    });
 
     await setDoc(docRef, {
       userId,

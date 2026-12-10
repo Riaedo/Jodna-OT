@@ -54,14 +54,33 @@ service cloud.firestore {
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
     }
 
+    // DailyRecord entry validation (for cycle records array guard)
+    function isValidDailyRecordEntry(r) {
+      return r is map &&
+        r.keys().hasAll(['id', 'date', 'shiftType']) &&
+        r.id is string && r.id.size() > 0 && r.id.size() <= 128 &&
+        r.date is string && r.date.size() == 10 &&
+        r.shiftType is string && r.shiftType in ['NORMAL', 'H', 'E', 'D', 'J'] &&
+        (!('clockInTime' in r) || (r.clockInTime is string && r.clockInTime.size() <= 5 && r.clockInTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))) &&
+        (!('clockOutTime' in r) || (r.clockOutTime is string && r.clockOutTime.size() <= 5 && r.clockOutTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))) &&
+        (!('evidencePhotoUrl' in r) || (r.evidencePhotoUrl is string && r.evidencePhotoUrl.size() <= 36000));
+    }
+
     // Cycle data validation
     function isValidCycleData(data, userId) {
       return data.keys().hasAll(['userId', 'cycleKey']) &&
+        data.keys().hasOnly(['userId', 'cycleKey', 'taxPaid', 'records', 'updatedAt']) &&
         data.userId == userId &&
         data.cycleKey is string &&
         data.cycleKey.size() <= 10 &&
+        data.cycleKey.matches('^[0-9]{4}-[0-9]{2}$') &&
         (!('taxPaid' in data) || data.taxPaid is number) &&
-        (!('records' in data) || (data.records is list && data.records.size() <= 40));
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40)) &&
+        (!('records' in data) || (
+          data.records is list &&
+          data.records.size() <= 40 &&
+          (data.records.size() == 0 || isValidDailyRecordEntry(data.records[0]))
+        ));
     }
 
     // Holiday validation

@@ -12,6 +12,7 @@ import {
   getCyclePeriodForYearMonth,
   isSamePeriod
 } from './utils/calculator';
+import { getLocalTodayDateString } from './utils/timeTracking';
 import { DEFAULT_SETTINGS } from './data/initialData';
 import { DEFAULT_HOLIDAYS } from './data/holidays';
 import { DEFAULT_SALARY_INCREMENTS } from './data/initialSalaryIncrements';
@@ -1243,35 +1244,56 @@ export default function App() {
     return `${settings.cycleStartDay} ${thaiMonths[prevM]} - ${settings.cycleEndDay} ${thaiMonths[currM]} ${currY}`;
   }, [hasWorkStartDate, targetMonth, targetYear, settings.cycleStartDay, settings.cycleEndDay]);
 
-  // Update a single record (done through calendar)
-  const handleUpdateRecord = async (updated: DailyRecord) => {
+  // Resolve today's DailyRecord cleanly for the Auto Clock-In card (even if viewing another cycle)
+  const todayRecordForCalendar = useMemo(() => {
+    const todayStr = getLocalTodayDateString();
+    const inCurrent = currentRecords.find((r) => r.date === todayStr);
+    if (inCurrent) return inCurrent;
+
+    const todayCycle = getCycleForDate(todayStr, settings.cycleStartDay, settings.cycleEndDay);
+    const existingCycleRecs = allCycleRecords[todayCycle.cycleKey];
+    const fromExisting = existingCycleRecs?.find((r) => r.date === todayStr);
+    if (fromExisting) return fromExisting;
+
+    const generated = createCycleRecords(todayCycle.year, todayCycle.month, settings, holidays);
+    return generated.find((r) => r.date === todayStr) || null;
+  }, [currentRecords, allCycleRecords, settings, holidays]);
+
+  // Update a single record (done through calendar or Auto Clock-In card)
+  const handleUpdateRecord = async (updated: DailyRecord, customToast?: string) => {
     const cleanUpdated = sanitizeDailyRecord(updated);
-    const existing = allCycleRecords[cycleKey];
+    const recordCycle = isValidDateString(cleanUpdated.date)
+      ? getCycleForDate(cleanUpdated.date, settings.cycleStartDay, settings.cycleEndDay)
+      : { year: targetYear, month: targetMonth, cycleKey };
+    const targetCycleKey = recordCycle.cycleKey;
+    const isCurrentCycle = targetCycleKey === cycleKey;
+
+    const existing = allCycleRecords[targetCycleKey];
     const baseList =
       existing && existing.length > 0
         ? existing
-        : currentRecords.length > 0
+        : isCurrentCycle && currentRecords.length > 0
           ? currentRecords
-          : createCycleRecords(targetYear, targetMonth, settings, holidays);
+          : createCycleRecords(recordCycle.year, recordCycle.month, settings, holidays);
 
     const finalRecords = applyUpdatedRecordToCycle(baseList, cleanUpdated);
     const nextCycles = {
       ...allCycleRecords,
-      [cycleKey]: finalRecords,
+      [targetCycleKey]: finalRecords,
     };
 
     setAllCycleRecords((prev) => {
-      const prevList = prev[cycleKey] && prev[cycleKey].length > 0 ? prev[cycleKey] : baseList;
+      const prevList = prev[targetCycleKey] && prev[targetCycleKey].length > 0 ? prev[targetCycleKey] : baseList;
       return {
         ...prev,
-        [cycleKey]: applyUpdatedRecordToCycle(prevList, cleanUpdated),
+        [targetCycleKey]: applyUpdatedRecordToCycle(prevList, cleanUpdated),
       };
     });
 
     // Auto-set workStartDate if blank so TimesheetTable/CalendarView/Navbar never hide saved records
     let nextSettingsToPersist: PayrollSettings | null = null;
     if (!settings.workStartDate || settings.workStartDate.trim() === '') {
-      const autoStartDate = deriveAutoWorkStartDate(cleanUpdated.date, targetYear);
+      const autoStartDate = deriveAutoWorkStartDate(cleanUpdated.date, recordCycle.year);
       nextSettingsToPersist = {
         ...settings,
         workStartDate: autoStartDate,
@@ -1280,7 +1302,7 @@ export default function App() {
       setSettings(nextSettingsToPersist);
     }
 
-    const currentTax = cycleTaxes[cycleKey] ?? 0;
+    const targetTax = cycleTaxes[targetCycleKey] ?? 0;
 
     if (user) {
       const sessionUid = user.uid;
@@ -1293,30 +1315,30 @@ export default function App() {
 
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         enqueuePendingSync(sessionUid, 'SAVE_CYCLE', {
-          cycleKey,
+          cycleKey: targetCycleKey,
           records: finalRecords,
-          taxPaid: currentTax,
+          taxPaid: targetTax,
         });
         if (nextSettingsToPersist) {
           enqueuePendingSync(sessionUid, 'SAVE_SETTINGS', { settings: nextSettingsToPersist });
         }
         setSyncStatus('offline');
-        showToast(`บันทึกข้อมูลวันที่ ${cleanUpdated.dayNumber} แบบออฟไลน์แล้ว (รอซิงค์เมื่อออนไลน์)`);
+        showToast(customToast || `บันทึกข้อมูลวันที่ ${cleanUpdated.dayNumber} แบบออฟไลน์แล้ว (รอซิงค์เมื่อออนไลน์)`);
         return;
       }
 
       setSyncStatus('saving');
       try {
         const writeStartMs = Date.now();
-        await saveUserCycle(sessionUid, cycleKey, finalRecords, currentTax);
-        clearPendingSyncForCycle(sessionUid, cycleKey, writeStartMs);
+        await saveUserCycle(sessionUid, targetCycleKey, finalRecords, targetTax);
+        clearPendingSyncForCycle(sessionUid, targetCycleKey, writeStartMs);
         if (nextSettingsToPersist) {
           await saveUserSettings(sessionUid, nextSettingsToPersist);
           clearPendingSyncForSettings(sessionUid, writeStartMs);
         }
         if (authSessionSeqRef.current === sessionSeq && auth.currentUser?.uid === sessionUid) {
           setSyncStatus('synced');
-          showToast(`บันทึกข้อมูลวันที่ ${cleanUpdated.dayNumber} สำเร็จ (บันทึกบนคลาวด์แล้ว)`);
+          showToast(customToast || `บันทึกข้อมูลวันที่ ${cleanUpdated.dayNumber} สำเร็จ (บันทึกบนคลาวด์แล้ว)`);
         }
       } catch (e: any) {
         console.error('Failed to save record to cloud:', e);
@@ -1325,22 +1347,22 @@ export default function App() {
         }
         if (isNetworkOrOfflineError(e)) {
           enqueuePendingSync(sessionUid, 'SAVE_CYCLE', {
-            cycleKey,
+            cycleKey: targetCycleKey,
             records: finalRecords,
-            taxPaid: currentTax,
+            taxPaid: targetTax,
           });
           if (nextSettingsToPersist) {
             enqueuePendingSync(sessionUid, 'SAVE_SETTINGS', { settings: nextSettingsToPersist });
           }
           setSyncStatus('offline');
-          showToast(`บันทึกข้อมูลวันที่ ${cleanUpdated.dayNumber} แบบออฟไลน์แล้ว (รอซิงค์เมื่อออนไลน์)`);
+          showToast(customToast || `บันทึกข้อมูลวันที่ ${cleanUpdated.dayNumber} แบบออฟไลน์แล้ว (รอซิงค์เมื่อออนไลน์)`);
         } else {
           setSyncStatus('error');
           showToast(`บันทึกบนคลาวด์ไม่สำเร็จ: ${e?.message || 'โปรดตรวจสอบการเชื่อมต่อ'}`);
         }
       }
     } else {
-      showToast(`บันทึกข้อมูลวันที่ ${cleanUpdated.dayNumber} สำเร็จ`);
+      showToast(customToast || `บันทึกข้อมูลวันที่ ${cleanUpdated.dayNumber} สำเร็จ`);
     }
   };
 
@@ -1361,6 +1383,9 @@ export default function App() {
           ot3_0: old.ot3_0,
           shiftType: old.shiftType !== 'NORMAL' ? old.shiftType : r.shiftType,
           note: old.note || r.note,
+          ...(old.clockInTime ? { clockInTime: old.clockInTime } : {}),
+          ...(old.clockOutTime ? { clockOutTime: old.clockOutTime } : {}),
+          ...(old.evidencePhotoUrl ? { evidencePhotoUrl: old.evidencePhotoUrl } : {}),
         };
       }
       return r;
@@ -2154,58 +2179,19 @@ export default function App() {
               </div>
             )}
 
-            {/* 2. CALENDAR VIEW (2: ปฏิทืนกะ ให้แสดงเป็นหน้าแยกเหมือน บันทึกการลา & 9: ONLY place to record/edit OT!) */}
+            {/* 2. CALENDAR VIEW (Compact Dark Neon Header + Auto Clock-In + Legend + Calendar Grid) */}
             {currentView === 'calendar' && (
-              <div className="space-y-3 sm:space-y-4">
-                
-                {/* Compact Single-Row Calendar Top Bar */}
-                <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-xl sm:rounded-2xl px-3 py-2 border border-indigo-500/20 shadow-sm text-white flex items-center justify-between gap-2 min-h-[44px]">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CalendarIcon className="w-4 h-4 text-indigo-300 shrink-0" />
-                    <span className="text-xs sm:text-sm font-bold text-white truncate">
-                      {cycleLabel ? `รอบ ${cycleLabel}` : 'ปฏิทินกะทำงาน'}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsPaySlipModalOpen(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <span>ดูสลิปเงินเดือน</span>
-                  </button>
-                </div>
-
-                {/* Shift Quick Bar: If Shift Work Enabled */}
-                {settings.shiftWorkEnabled && hasWorkStartDate && (
-                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 sm:p-4 rounded-2xl shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 font-bold">
-                        กะ {settings.shiftGroup}
-                      </span>
-                      <div>
-                        <span className="font-bold text-slate-800 dark:text-slate-200">
-                          ระบบกะ: สลับ 2 สัปดาห์ Day / 2 สัปดาห์ Night
-                        </span>
-                        <span className="text-slate-500 dark:text-slate-400 block sm:inline sm:ml-2">
-                          (สลับเสาร์หยุด Shift A/B)
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="text-slate-500 dark:text-slate-400 text-[11px]">
-                      <span>รอบวิก: </span>
-                      <strong className="text-slate-700 dark:text-slate-200">{cycleLabel}</strong>
-                    </div>
-                  </div>
-                )}
-
-                {/* Calendar Grid Component */}
+              <div className="min-w-0">
                 <CalendarView
                   records={currentRecords}
                   summary={summary}
                   settings={currentCycleSettings}
+                  cycleLabel={cycleLabel}
+                  todayRecord={todayRecordForCalendar}
                   onSelectDate={handleSelectRecord}
+                  onQuickSaveRecord={handleUpdateRecord}
+                  onOpenPaySlip={() => setIsPaySlipModalOpen(true)}
+                  onNotify={showToast}
                   latestDate={latestCycle.latestDate}
                 />
               </div>

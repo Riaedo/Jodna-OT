@@ -132,3 +132,92 @@ export async function compressPaySlipImage(
     height: targetH,
   };
 }
+
+/**
+ * Compresses a daily work/OT evidence photo client-side into a compact JPEG Data URL
+ * (targeting <= 18 KB binary / <= 36,000 base64 chars) so up to 31 daily records with
+ * photos fit comfortably inside a single 1 MiB Firestore cycle document.
+ */
+export async function compressEvidencePhoto(file: File): Promise<CompressedImageResult> {
+  const typeLower = (file.type || '').toLowerCase();
+  const nameLower = (file.name || '').toLowerCase();
+  const isImage =
+    typeLower.startsWith('image/') ||
+    /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(nameLower);
+
+  if (!isImage) {
+    throw new Error('กรุณาเลือกไฟล์รูปภาพเท่านั้น');
+  }
+  if (file.size > MAX_RAW_FILE_BYTES) {
+    throw new Error('ขนาดไฟล์รูปภาพใหญ่เกิน 20 MB กรุณาเลือกรูปภาพขนาดเล็กลง');
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const img = await loadImageElement(rawDataUrl);
+
+  const origWidth = img.naturalWidth || img.width;
+  const origHeight = img.naturalHeight || img.height;
+  if (!origWidth || !origHeight) {
+    throw new Error('ไม่สามารถอ่านความละเอียดของรูปภาพได้');
+  }
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('เบราว์เซอร์ไม่รองรับการประมวลผลรูปภาพ');
+  }
+
+  const maxTargetBytes = 18 * 1024; // ~18 KB binary -> ~24.5 KB base64
+  const maxAllowedChars = 35500;
+  let maxDim = 680;
+  let quality = 0.76;
+  let resultDataUrl = '';
+  let targetW = origWidth;
+  let targetH = origHeight;
+
+  for (let attempt = 0; attempt < 9; attempt++) {
+    const scale = Math.min(1, maxDim / Math.max(origWidth, origHeight));
+    targetW = Math.max(1, Math.round(origWidth * scale));
+    targetH = Math.max(1, Math.round(origHeight * scale));
+
+    canvas.width = targetW;
+    canvas.height = targetH;
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    resultDataUrl = canvas.toDataURL('image/jpeg', quality);
+    const byteSize = estimateDataUrlByteSize(resultDataUrl);
+
+    if (byteSize <= maxTargetBytes && resultDataUrl.length <= maxAllowedChars) {
+      return {
+        dataUrl: resultDataUrl,
+        mimeType: 'image/jpeg',
+        fileSizeBytes: byteSize,
+        width: targetW,
+        height: targetH,
+      };
+    }
+
+    if (quality > 0.44) {
+      quality = Number((quality - 0.1).toFixed(2));
+    } else {
+      maxDim = Math.max(320, Math.round(maxDim * 0.78));
+      quality = 0.62;
+    }
+  }
+
+  if (resultDataUrl.length > maxAllowedChars) {
+    throw new Error('รูปภาพมีขนาดใหญ่เกินไปหลังบีบอัด กรุณาถ่ายหรือครอปรูปให้เล็กลง');
+  }
+
+  return {
+    dataUrl: resultDataUrl,
+    mimeType: 'image/jpeg',
+    fileSizeBytes: estimateDataUrlByteSize(resultDataUrl),
+    width: targetW,
+    height: targetH,
+  };
+}
+
