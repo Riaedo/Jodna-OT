@@ -75,17 +75,22 @@ export function sanitizeTimeHHmm(raw?: string | null): string | undefined {
   return HHMM_REGEX.test(trimmed) ? trimmed : undefined;
 }
 
-export function sanitizeEvidencePhotoUrl(raw?: string | null): string | undefined {
+export function sanitizeEvidencePhotoUrl(
+  raw?: string | null,
+  maxLength = 16000
+): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
-  if (!trimmed.startsWith('data:image/') || trimmed.length > 36000) return undefined;
+  if (!trimmed.startsWith('data:image/') || trimmed.length > maxLength) return undefined;
   return trimmed;
 }
 
 export function sanitizeDailyRecord(updated: DailyRecord): DailyRecord {
   const clockInTime = sanitizeTimeHHmm(updated.clockInTime);
   const clockOutTime = sanitizeTimeHHmm(updated.clockOutTime);
-  const evidencePhotoUrl = sanitizeEvidencePhotoUrl(updated.evidencePhotoUrl);
+  const clockInPhotoUrl = sanitizeEvidencePhotoUrl(updated.clockInPhotoUrl, 16000);
+  const clockOutPhotoUrl = sanitizeEvidencePhotoUrl(updated.clockOutPhotoUrl, 16000);
+  const evidencePhotoUrl = sanitizeEvidencePhotoUrl(updated.evidencePhotoUrl, 36000);
   const cleaned: DailyRecord = {
     ...updated,
     ot1_0: Number(updated.ot1_0) || 0,
@@ -103,6 +108,16 @@ export function sanitizeDailyRecord(updated: DailyRecord): DailyRecord {
     cleaned.clockOutTime = clockOutTime;
   } else {
     delete cleaned.clockOutTime;
+  }
+  if (clockInPhotoUrl) {
+    cleaned.clockInPhotoUrl = clockInPhotoUrl;
+  } else {
+    delete cleaned.clockInPhotoUrl;
+  }
+  if (clockOutPhotoUrl) {
+    cleaned.clockOutPhotoUrl = clockOutPhotoUrl;
+  } else {
+    delete cleaned.clockOutPhotoUrl;
   }
   if (evidencePhotoUrl) {
     cleaned.evidencePhotoUrl = evidencePhotoUrl;

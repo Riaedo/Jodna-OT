@@ -459,6 +459,20 @@ export async function saveUserCycle(
         entry.clockOutTime = r.clockOutTime.trim();
       }
       if (
+        typeof r.clockInPhotoUrl === 'string' &&
+        r.clockInPhotoUrl.startsWith('data:image/') &&
+        r.clockInPhotoUrl.length <= 16000
+      ) {
+        entry.clockInPhotoUrl = r.clockInPhotoUrl;
+      }
+      if (
+        typeof r.clockOutPhotoUrl === 'string' &&
+        r.clockOutPhotoUrl.startsWith('data:image/') &&
+        r.clockOutPhotoUrl.length <= 16000
+      ) {
+        entry.clockOutPhotoUrl = r.clockOutPhotoUrl;
+      }
+      if (
         typeof r.evidencePhotoUrl === 'string' &&
         r.evidencePhotoUrl.startsWith('data:image/') &&
         r.evidencePhotoUrl.length <= 36000

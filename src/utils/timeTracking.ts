@@ -1,5 +1,5 @@
-import { PayrollSummary, ShiftPeriod, ShiftType } from '../types/overtime';
-import { round2 } from './calculator';
+import { DailyRecord, PayrollSummary, ShiftGroup, ShiftPeriod, ShiftType } from '../types/overtime';
+import { isSaturdayOffForGroup, round2 } from './calculator';
 
 const THAI_SHORT_MONTHS = [
   'ม.ค.',
@@ -15,6 +15,8 @@ const THAI_SHORT_MONTHS = [
   'พ.ย.',
   'ธ.ค.',
 ];
+
+export type WorkWeekType = '6-DAY' | '5-DAY';
 
 /**
  * Format local Date into HH:mm (24-hour clock).
@@ -56,18 +58,79 @@ export function parseTimeToMinutes(hhmm?: string | null): number | null {
 }
 
 /**
- * Round non-negative hours to the nearest 0.5 hour increment.
- * Example: 0.03h -> 0, 0.3h -> 0.5, 2.48h -> 2.5, 2.76h -> 3.0.
+ * Floor non-negative duration in minutes to 0.5-hour increments (e.g., 150m -> 2.5, 170m -> 2.5, 29m -> 0).
  */
-export function roundToNearestHalfHour(hours: number): number {
-  if (!Number.isFinite(hours) || hours <= 0) return 0;
-  const rounded = Math.round(hours * 2) / 2;
-  return Math.max(0, Math.min(24, rounded));
+export function floorMinutesToHalfHour(minutes: number): number {
+  if (!Number.isFinite(minutes) || minutes <= 0) return 0;
+  const halfHours = Math.floor(minutes / 30);
+  return Math.max(0, Math.min(24, halfHours * 0.5));
+}
+
+/**
+ * Return the YYYY-MM-DD of the Saturday in the same calendar week (Sun..Sat) as dateStr.
+ */
+export function getSaturdayDateOfWorkWeek(dateStr: string): string | null {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const localDate = new Date(y, m - 1, d);
+  const daysUntilSaturday = 6 - localDate.getDay();
+  localDate.setDate(localDate.getDate() + daysUntilSaturday);
+  return getLocalTodayDateString(localDate);
+}
+
+/**
+ * Detect whether a target date falls in a 6-day work week (working Saturday)
+ * or a 5-day work week (Saturday off / H) for the user's shift.
+ * Checks actual cycle records first (respecting custom H overrides), then falls back
+ * to the Shift A/B alternating Saturday rule.
+ */
+export function detectWorkWeekType(params: {
+  date?: string | null;
+  shiftGroup?: ShiftGroup;
+  records?: DailyRecord[];
+}): WorkWeekType {
+  const { date, shiftGroup = 'A', records } = params;
+  if (!date) return '6-DAY';
+
+  const saturdayStr = getSaturdayDateOfWorkWeek(date);
+  if (!saturdayStr) return '6-DAY';
+
+  if (Array.isArray(records) && records.length > 0) {
+    const satRecord = records.find((r) => r.date === saturdayStr);
+    if (satRecord) {
+      return satRecord.shiftType === 'H' || satRecord.isSaturdayOff ? '5-DAY' : '6-DAY';
+    }
+  }
+
+  return isSaturdayOffForGroup(saturdayStr, shiftGroup) ? '5-DAY' : '6-DAY';
+}
+
+/**
+ * Dual evidence photo helpers (with backward compatibility for legacy evidencePhotoUrl).
+ */
+export function getEffectiveClockInPhoto(record?: DailyRecord | null): string {
+  if (!record) return '';
+  if (record.clockInPhotoUrl) return record.clockInPhotoUrl;
+  if (!record.clockOutPhotoUrl && record.evidencePhotoUrl) return record.evidencePhotoUrl;
+  return '';
+}
+
+export function getEffectiveClockOutPhoto(record?: DailyRecord | null): string {
+  if (!record) return '';
+  return record.clockOutPhotoUrl || '';
+}
+
+export function hasAnyEvidencePhoto(record?: DailyRecord | null): boolean {
+  if (!record) return false;
+  return Boolean(record.clockInPhotoUrl || record.clockOutPhotoUrl || record.evidencePhotoUrl);
 }
 
 export interface AutoOtCalculationResult {
   hasValidOutTime: boolean;
+  workWeekType: WorkWeekType;
   regularEndLabel: string;
+  otStartLabel: string;
+  breakMinutes: number;
   ot1_0: number;
   ot1_5: number;
   ot3_0: number;
@@ -78,40 +141,93 @@ export interface AutoOtCalculationResult {
 
 /**
  * Calculate automatic OT hours and estimated OT pay from clock-in/clock-out times
- * relative to the shift's regular end time:
- * - DAY shift regular schedule:   08:00 - 17:00 (regular end 17:00)
- * - NIGHT shift regular schedule: 20:00 - 05:00 next day (regular end 05:00)
+ * based on 6-day vs 5-day work week rules:
  *
- * Hours past regular end are rounded to the nearest 0.5 hr.
- * On NORMAL days -> 1.5x OT.
- * On Holiday (H) -> regular holiday hours worked (up to 8h, excluding 1h break if >=5h span) = 1.0x,
- *                   and hours past regular shift end = 3.0x.
- * On Leave days (E/D/J) -> 0 OT automatically.
+ * - 6-day week (Working Saturday) — +30 min break:
+ *   - DAY shift (08:00 - 17:00) + 30 min break -> OT starts at 17:30
+ *   - NIGHT shift (20:00 - 05:00 next day) + 30 min break -> OT starts at 05:30
+ *
+ * - 5-day week (Saturday Off / H) — +20 min break:
+ *   - DAY shift (08:00 - 17:40) + 20 min break -> OT starts at 18:00
+ *   - NIGHT shift (20:00 - 05:40 next day) + 20 min break -> OT starts at 06:00
+ *
+ * OT duration = Math.max(0, clockOutMinutes - otStartMinutes), floored to 0.5-hour increments.
  */
 export function calculateAutoOtFromClockTimes(params: {
+  date?: string | null;
   clockInTime?: string | null;
   clockOutTime?: string | null;
   shiftPeriod?: ShiftPeriod;
   shiftType?: ShiftType;
+  shiftGroup?: ShiftGroup;
+  records?: DailyRecord[];
+  workWeekType?: WorkWeekType;
   summary: Pick<PayrollSummary, 'ot1_0_rate' | 'ot1_5_rate' | 'ot3_0_rate'>;
 }): AutoOtCalculationResult {
   const {
+    date,
     clockInTime,
     clockOutTime,
     shiftPeriod = 'DAY',
     shiftType = 'NORMAL',
+    shiftGroup = 'A',
+    records,
+    workWeekType: explicitWorkWeek,
     summary,
   } = params;
 
   const isNight = shiftPeriod === 'NIGHT';
-  const regularEndLabel = isNight ? '05:00' : '17:00';
+  const workWeekType: WorkWeekType =
+    explicitWorkWeek ?? detectWorkWeekType({ date, shiftGroup, records });
+
+  const isSixDay = workWeekType === '6-DAY';
+  const breakMinutes = isSixDay ? 30 : 20;
+
+  let regularEndMin: number;
+  let regularEndLabel: string;
+  let otStartMin: number;
+  let otStartLabel: string;
+
+  if (isSixDay) {
+    if (isNight) {
+      // 20:00 - 05:00 (+30m break -> OT starts 05:30)
+      regularEndMin = 5 * 60 + 1440; // 1740
+      regularEndLabel = '05:00';
+      otStartMin = 5 * 60 + 30 + 1440; // 1770
+      otStartLabel = '05:30';
+    } else {
+      // 08:00 - 17:00 (+30m break -> OT starts 17:30)
+      regularEndMin = 17 * 60; // 1020
+      regularEndLabel = '17:00';
+      otStartMin = 17 * 60 + 30; // 1050
+      otStartLabel = '17:30';
+    }
+  } else {
+    if (isNight) {
+      // 20:00 - 05:40 (+20m break -> OT starts 06:00)
+      regularEndMin = 5 * 60 + 40 + 1440; // 1780
+      regularEndLabel = '05:40';
+      otStartMin = 6 * 60 + 1440; // 1800
+      otStartLabel = '06:00';
+    } else {
+      // 08:00 - 17:40 (+20m break -> OT starts 18:00)
+      regularEndMin = 17 * 60 + 40; // 1060
+      regularEndLabel = '17:40';
+      otStartMin = 18 * 60; // 1080
+      otStartLabel = '18:00';
+    }
+  }
+
   const outMinRaw = parseTimeToMinutes(clockOutTime);
   const inMinRaw = parseTimeToMinutes(clockInTime);
 
   if (outMinRaw === null) {
     return {
       hasValidOutTime: false,
+      workWeekType,
       regularEndLabel,
+      otStartLabel,
+      breakMinutes,
       ot1_0: 0,
       ot1_5: 0,
       ot3_0: 0,
@@ -125,7 +241,10 @@ export function calculateAutoOtFromClockTimes(params: {
   if (shiftType === 'E' || shiftType === 'D' || shiftType === 'J') {
     return {
       hasValidOutTime: true,
+      workWeekType,
       regularEndLabel,
+      otStartLabel,
+      breakMinutes,
       ot1_0: 0,
       ot1_5: 0,
       ot3_0: 0,
@@ -135,39 +254,37 @@ export function calculateAutoOtFromClockTimes(params: {
     };
   }
 
-  // Normalize timeline to handle overnight shifts seamlessly
-  // DAY shift: 08:00 (480) -> 17:00 (1020). If out < in (or out < 06:00 while in >= 06:00), treat out as past midnight (+1440).
-  // NIGHT shift: 20:00 (1200) -> 05:00 next day (1740). Times < 12:00 (720) belong to the next morning (+1440).
-  const regularEndMin = isNight ? 5 * 60 + 1440 : 17 * 60; // 1740 or 1020
+  // Normalize timeline to handle overnight rollover accurately
   let outNorm = outMinRaw;
   let inNorm = inMinRaw;
 
   if (isNight) {
+    // Anchor Night shift at noon (12:00): times before 12:00 belong to the next morning (+1440)
     if (outNorm < 12 * 60) outNorm += 1440;
     if (inNorm !== null && inNorm < 12 * 60) inNorm += 1440;
   } else {
+    // Day shift: if clock-out is earlier than clock-in (or before 06:00 without clock-in), rolled past midnight
     if (inNorm !== null && outNorm < inNorm) {
       outNorm += 1440;
-    } else if (inNorm === null && outNorm < 5 * 60) {
-      // Clocked out after midnight on a Day shift without clockInTime
+    } else if (inNorm === null && outNorm < 6 * 60) {
       outNorm += 1440;
     }
   }
 
-  const pastEndMins = Math.max(0, outNorm - regularEndMin);
-  const pastEndHours = roundToNearestHalfHour(pastEndMins / 60);
+  const otMinutes = Math.max(0, outNorm - otStartMin);
+  const pastOtStartHours = floorMinutesToHalfHour(otMinutes);
 
   if (shiftType === 'H') {
-    // Holiday: hours past regular end are 3.0x; regular hours within shift (if clockInTime given) are 1.0x
+    // Holiday: regular holiday shift hours (if clockInTime given) = 1.0x (up to 8h); past OT start = 3.0x
     let ot1_0 = 0;
-    const ot3_0 = pastEndHours;
+    const ot3_0 = pastOtStartHours;
 
     if (inNorm !== null && outNorm > inNorm) {
       const regularSegmentEnd = Math.min(outNorm, regularEndMin);
       const rawSpanMins = Math.max(0, regularSegmentEnd - inNorm);
-      // Deduct standard 60-min break if span >= 5 hours (300 mins)
+      // Deduct standard 60-min lunch break if span >= 5 hours (300 mins)
       const netMins = rawSpanMins >= 300 ? Math.max(0, rawSpanMins - 60) : rawSpanMins;
-      ot1_0 = Math.min(8, roundToNearestHalfHour(netMins / 60));
+      ot1_0 = Math.min(8, floorMinutesToHalfHour(netMins));
     }
 
     const totalHours = round2(ot1_0 + ot3_0);
@@ -177,7 +294,10 @@ export function calculateAutoOtFromClockTimes(params: {
 
     return {
       hasValidOutTime: true,
+      workWeekType,
       regularEndLabel,
+      otStartLabel,
+      breakMinutes,
       ot1_0,
       ot1_5: 0,
       ot3_0,
@@ -187,13 +307,16 @@ export function calculateAutoOtFromClockTimes(params: {
     };
   }
 
-  // Normal working day -> OT 1.5x past regular shift end
-  const ot1_5 = pastEndHours;
+  // Normal working day -> OT 1.5x starting at otStartMin
+  const ot1_5 = pastOtStartHours;
   const estimatedPay = round2(ot1_5 * summary.ot1_5_rate);
 
   return {
     hasValidOutTime: true,
+    workWeekType,
     regularEndLabel,
+    otStartLabel,
+    breakMinutes,
     ot1_0: 0,
     ot1_5,
     ot3_0: 0,

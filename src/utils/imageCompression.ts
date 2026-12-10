@@ -167,15 +167,15 @@ export async function compressEvidencePhoto(file: File): Promise<CompressedImage
     throw new Error('เบราว์เซอร์ไม่รองรับการประมวลผลรูปภาพ');
   }
 
-  const maxTargetBytes = 18 * 1024; // ~18 KB binary -> ~24.5 KB base64
-  const maxAllowedChars = 35500;
-  let maxDim = 680;
-  let quality = 0.76;
+  const maxTargetBytes = 10.5 * 1024; // ~10.5 KB binary -> ~14.2 KB base64 (safe for 62 dual photos/cycle)
+  const maxAllowedChars = 15800;
+  let maxDim = 560;
+  let quality = 0.72;
   let resultDataUrl = '';
   let targetW = origWidth;
   let targetH = origHeight;
 
-  for (let attempt = 0; attempt < 9; attempt++) {
+  for (let attempt = 0; attempt < 11; attempt++) {
     const scale = Math.min(1, maxDim / Math.max(origWidth, origHeight));
     targetW = Math.max(1, Math.round(origWidth * scale));
     targetH = Math.max(1, Math.round(origHeight * scale));
@@ -200,11 +200,11 @@ export async function compressEvidencePhoto(file: File): Promise<CompressedImage
       };
     }
 
-    if (quality > 0.44) {
+    if (quality > 0.4) {
       quality = Number((quality - 0.1).toFixed(2));
     } else {
-      maxDim = Math.max(320, Math.round(maxDim * 0.78));
-      quality = 0.62;
+      maxDim = Math.max(260, Math.round(maxDim * 0.78));
+      quality = 0.58;
     }
   }
 

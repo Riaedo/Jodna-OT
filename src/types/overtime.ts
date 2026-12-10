@@ -33,7 +33,9 @@ export interface DailyRecord {
   endTime?: string;
   clockInTime?: string; // HH:mm
   clockOutTime?: string; // HH:mm
-  evidencePhotoUrl?: string; // Compressed JPEG data URL
+  clockInPhotoUrl?: string; // Compressed JPEG data URL for Clock-In evidence
+  clockOutPhotoUrl?: string; // Compressed JPEG data URL for Clock-Out evidence
+  evidencePhotoUrl?: string; // Legacy single evidence photo fallback
   mealAllowance?: number;
   shiftAllowanceDay?: number;
 }

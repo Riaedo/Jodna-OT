@@ -500,9 +500,19 @@
           "maxLength": 5,
           "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
         },
+        "clockInPhotoUrl": {
+          "type": "string",
+          "description": "Client-compressed JPEG Data URL of Clock-In evidence photo",
+          "maxLength": 16000
+        },
+        "clockOutPhotoUrl": {
+          "type": "string",
+          "description": "Client-compressed JPEG Data URL of Clock-Out evidence photo",
+          "maxLength": 16000
+        },
         "evidencePhotoUrl": {
           "type": "string",
-          "description": "Client-compressed JPEG Data URL of work evidence photo",
+          "description": "Legacy single evidence photo fallback JPEG Data URL",
           "maxLength": 36000
         },
         "note": {

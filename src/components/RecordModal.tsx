@@ -27,10 +27,13 @@ import {
   calculateAutoOtFromClockTimes,
   formatCurrentTimeHHmm,
   formatThaiShortDate,
+  getEffectiveClockInPhoto,
+  getEffectiveClockOutPhoto,
 } from '../utils/timeTracking';
 
 interface RecordModalProps {
   record: DailyRecord | null;
+  records?: DailyRecord[];
   isOpen: boolean;
   onClose: () => void;
   onSave: (updatedRecord: DailyRecord) => void;
@@ -40,6 +43,7 @@ interface RecordModalProps {
 
 export const RecordModal: React.FC<RecordModalProps> = ({
   record,
+  records = [],
   isOpen,
   onClose,
   onSave,
@@ -51,18 +55,24 @@ export const RecordModal: React.FC<RecordModalProps> = ({
   const [shiftPeriod, setShiftPeriod] = useState<ShiftPeriod>(record?.shiftPeriod || 'DAY');
   const [clockInTime, setClockInTime] = useState<string>(record?.clockInTime || '');
   const [clockOutTime, setClockOutTime] = useState<string>(record?.clockOutTime || '');
-  const [evidencePhotoUrl, setEvidencePhotoUrl] = useState<string>(record?.evidencePhotoUrl || '');
+  const [clockInPhotoUrl, setClockInPhotoUrl] = useState<string>(() =>
+    getEffectiveClockInPhoto(record)
+  );
+  const [clockOutPhotoUrl, setClockOutPhotoUrl] = useState<string>(() =>
+    getEffectiveClockOutPhoto(record)
+  );
   const [ot1_5, setOt1_5] = useState<number>(record?.ot1_5 || 0);
   const [ot1_0, setOt1_0] = useState<number>(record?.ot1_0 || 0);
   const [ot2_0, setOt2_0] = useState<number>(record?.ot2_0 || 0);
   const [ot3_0, setOt3_0] = useState<number>(record?.ot3_0 || 0);
   const [note, setNote] = useState<string>(record?.note || '');
   const [showClearConfirm, setShowClearConfirm] = useState(false);
-  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
-  const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
+  const [lightboxSlot, setLightboxSlot] = useState<'in' | 'out' | null>(null);
+  const [compressingSlot, setCompressingSlot] = useState<'in' | 'out' | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
 
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const inPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const outPhotoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (record) {
@@ -70,14 +80,15 @@ export const RecordModal: React.FC<RecordModalProps> = ({
       setShiftPeriod(record.shiftPeriod || 'DAY');
       setClockInTime(record.clockInTime || '');
       setClockOutTime(record.clockOutTime || '');
-      setEvidencePhotoUrl(record.evidencePhotoUrl || '');
+      setClockInPhotoUrl(getEffectiveClockInPhoto(record));
+      setClockOutPhotoUrl(getEffectiveClockOutPhoto(record));
       setOt1_5(record.ot1_5 || 0);
       setOt1_0(record.ot1_0 || 0);
       setOt2_0(record.ot2_0 || 0);
       setOt3_0(record.ot3_0 || 0);
       setNote(record.note || '');
       setShowClearConfirm(false);
-      setIsLightboxOpen(false);
+      setLightboxSlot(null);
       setPhotoError(null);
     }
   }, [record]);
@@ -85,13 +96,16 @@ export const RecordModal: React.FC<RecordModalProps> = ({
   const autoOt = useMemo(
     () =>
       calculateAutoOtFromClockTimes({
+        date: record?.date,
         clockInTime,
         clockOutTime,
         shiftPeriod,
         shiftType,
+        shiftGroup: settings.shiftGroup,
+        records,
         summary,
       }),
-    [clockInTime, clockOutTime, shiftPeriod, shiftType, summary]
+    [record?.date, clockInTime, clockOutTime, shiftPeriod, shiftType, settings.shiftGroup, records, summary]
   );
 
   if (!isOpen || !record) return null;
@@ -103,10 +117,13 @@ export const RecordModal: React.FC<RecordModalProps> = ({
     nextType: ShiftType
   ) => {
     const calc = calculateAutoOtFromClockTimes({
+      date: record.date,
       clockInTime: nextIn,
       clockOutTime: nextOut,
       shiftPeriod: nextPeriod,
       shiftType: nextType,
+      shiftGroup: settings.shiftGroup,
+      records,
       summary,
     });
     if (calc.hasValidOutTime) {
@@ -145,19 +162,26 @@ export const RecordModal: React.FC<RecordModalProps> = ({
     }
   };
 
-  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoFileChange = async (
+    slot: 'in' | 'out',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setPhotoError(null);
-    setIsCompressingPhoto(true);
+    setCompressingSlot(slot);
     try {
       const compressed = await compressEvidencePhoto(file);
-      setEvidencePhotoUrl(compressed.dataUrl);
+      if (slot === 'in') {
+        setClockInPhotoUrl(compressed.dataUrl);
+      } else {
+        setClockOutPhotoUrl(compressed.dataUrl);
+      }
     } catch (err: any) {
       setPhotoError(err?.message || 'ไม่สามารถแนบรูปภาพได้');
     } finally {
-      setIsCompressingPhoto(false);
+      setCompressingSlot(null);
     }
   };
 
@@ -176,7 +200,6 @@ export const RecordModal: React.FC<RecordModalProps> = ({
       round2(ot3_0) !== round2(autoOt.ot3_0) ||
       round2(ot2_0) !== 0);
 
-  // Determine active multiplier display for the glowing Auto OT Bar
   const activeMultiplierLabel = useMemo(() => {
     const active: string[] = [];
     if (ot1_5 > 0) active.push('1.5x');
@@ -195,7 +218,9 @@ export const RecordModal: React.FC<RecordModalProps> = ({
       shiftPeriod,
       clockInTime: clockInTime || undefined,
       clockOutTime: clockOutTime || undefined,
-      evidencePhotoUrl: evidencePhotoUrl || undefined,
+      clockInPhotoUrl: clockInPhotoUrl || undefined,
+      clockOutPhotoUrl: clockOutPhotoUrl || undefined,
+      evidencePhotoUrl: undefined,
       ot1_5: Number(ot1_5) || 0,
       ot1_0: Number(ot1_0) || 0,
       ot2_0: Number(ot2_0) || 0,
@@ -212,6 +237,8 @@ export const RecordModal: React.FC<RecordModalProps> = ({
       shiftType: 'NORMAL',
       clockInTime: undefined,
       clockOutTime: undefined,
+      clockInPhotoUrl: undefined,
+      clockOutPhotoUrl: undefined,
       evidencePhotoUrl: undefined,
       ot1_5: 0,
       ot1_0: 0,
@@ -235,6 +262,20 @@ export const RecordModal: React.FC<RecordModalProps> = ({
     'วันศุกร์',
     'วันเสาร์',
   ];
+
+  const lightboxPhotoUrl = lightboxSlot === 'in' ? clockInPhotoUrl : lightboxSlot === 'out' ? clockOutPhotoUrl : '';
+  const lightboxTitle =
+    lightboxSlot === 'in'
+      ? `รูปหลักฐานเข้างาน • ${shortThaiDate}`
+      : `รูปหลักฐานออกงาน • ${shortThaiDate}`;
+  const lightboxTimeText =
+    lightboxSlot === 'in'
+      ? clockInTime
+        ? `เวลาเข้างาน ${clockInTime} น.`
+        : ''
+      : clockOutTime
+      ? `เวลาออกงาน ${clockOutTime} น.`
+      : '';
 
   return (
     <>
@@ -339,7 +380,7 @@ export const RecordModal: React.FC<RecordModalProps> = ({
               </div>
             </div>
 
-            {/* 2. Glowing Emerald Auto OT Calculation Bar */}
+            {/* 2. Glowing Emerald Auto OT Calculation Bar (6-Day vs 5-Day Work Week Aware) */}
             <div className="rounded-2xl px-3.5 py-2.5 bg-emerald-500/12 border border-emerald-400/45 shadow-[0_0_24px_-8px_rgba(16,185,129,0.55)] space-y-1">
               <div className="flex items-center justify-between gap-2 min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -355,9 +396,9 @@ export const RecordModal: React.FC<RecordModalProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-[10.5px] text-emerald-300/80">
+              <div className="flex items-center justify-between gap-2 text-[10.5px] text-emerald-300/85">
                 <span className="truncate">
-                  {shiftPeriod === 'NIGHT' ? 'กะดึก' : 'กะเช้า'} เลิกปกติ {autoOt.regularEndLabel} น. · ปัดเศษ 0.5 ชม.
+                  {autoOt.workWeekType === '6-DAY' ? 'สัปดาห์ 6 วัน' : 'สัปดาห์ 5 วัน'} · พัก {autoOt.breakMinutes} น. · OT เริ่ม {autoOt.otStartLabel} น.
                 </span>
                 {manualDiffersFromAuto && (
                   <button
@@ -371,108 +412,192 @@ export const RecordModal: React.FC<RecordModalProps> = ({
               </div>
             </div>
 
-            {/* 3. Evidence Photo Section (รูปหลักฐานการทำงาน) */}
-            <div className="rounded-2xl p-3 bg-slate-900/90 border border-slate-800 space-y-2">
-              <div className="flex items-center gap-3 min-w-0">
-                {/* Left: Rounded Thumbnail Preview */}
-                {evidencePhotoUrl ? (
-                  <button
-                    type="button"
-                    onClick={() => setIsLightboxOpen(true)}
-                    className="w-16 h-16 rounded-xl overflow-hidden border border-slate-700 hover:border-purple-400 transition-colors shrink-0 cursor-pointer bg-slate-950"
-                    title="แตะเพื่อขยายดูรูปหลักฐาน"
-                  >
-                    <img
-                      src={evidencePhotoUrl}
-                      alt="รูปหลักฐานการทำงาน"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => photoInputRef.current?.click()}
-                    className="w-16 h-16 rounded-xl border border-dashed border-slate-700 hover:border-purple-400 bg-slate-950/70 flex flex-col items-center justify-center gap-1 text-slate-500 hover:text-purple-300 transition-colors shrink-0 cursor-pointer"
-                  >
-                    {isCompressingPhoto ? (
-                      <Loader2 className="w-5 h-5 animate-spin text-purple-400" />
-                    ) : (
-                      <Camera className="w-5 h-5" />
-                    )}
-                    <span className="text-[9px] font-semibold">ไม่มีรูป</span>
-                  </button>
-                )}
-
-                {/* Right: Label + Actions */}
-                <div className="flex-1 min-w-0 space-y-2">
-                  <div>
-                    <div className="text-xs font-bold text-slate-100">รูปหลักฐานการทำงาน</div>
-                    <div className="text-[11px] text-slate-400 truncate">
-                      {isCompressingPhoto
-                        ? 'กำลังบีบอัดรูปภาพ...'
-                        : evidencePhotoUrl
-                        ? 'แนบรูปภาพเรียบร้อยแล้ว'
-                        : 'แนบภาพบัตรตอกเวลา หรือหลักฐาน OT'}
-                    </div>
+            {/* 3. Dual Side-by-Side Evidence Photo Slots (Clock-In & Clock-Out) */}
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                {/* Left Slot: รูปหลักฐานเข้างาน */}
+                <div className="min-w-0 rounded-2xl p-2.5 bg-slate-900/90 border border-emerald-500/30 space-y-2 flex flex-col justify-between">
+                  <div className="text-[11px] font-bold text-emerald-300 truncate">
+                    รูปหลักฐานเข้างาน
                   </div>
 
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {evidencePhotoUrl ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setIsLightboxOpen(true)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer"
-                        >
-                          <Expand className="w-3.5 h-3.5" />
-                          <span>ขยายดู</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isCompressingPhoto}
-                          onClick={() => photoInputRef.current?.click()}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>เปลี่ยนรูป</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEvidencePhotoUrl('')}
-                          title="ลบรูปหลักฐาน"
-                          aria-label="ลบรูปหลักฐาน"
-                          className="p-1.5 rounded-lg bg-rose-950/50 hover:bg-rose-900/60 border border-rose-800/70 text-rose-300 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </>
-                    ) : (
+                  {clockInPhotoUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setLightboxSlot('in')}
+                      className="w-full h-24 rounded-xl overflow-hidden border border-slate-700 hover:border-emerald-400 transition-colors cursor-pointer bg-slate-950"
+                      title="แตะเพื่อขยายดูรูปหลักฐานเข้างาน"
+                    >
+                      <img
+                        src={clockInPhotoUrl}
+                        alt="รูปหลักฐานเข้างาน"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={compressingSlot !== null}
+                      onClick={() => inPhotoInputRef.current?.click()}
+                      className="w-full h-24 rounded-xl border border-dashed border-slate-700 hover:border-emerald-400 bg-slate-950/70 flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-emerald-300 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {compressingSlot === 'in' ? (
+                        <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+                      ) : (
+                        <Camera className="w-5 h-5 text-emerald-400/80" />
+                      )}
+                      <span className="text-[10.5px] font-semibold">
+                        {compressingSlot === 'in' ? 'กำลังบีบอัด...' : 'แนบรูปเข้างาน'}
+                      </span>
+                    </button>
+                  )}
+
+                  {clockInPhotoUrl ? (
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        disabled={isCompressingPhoto}
-                        onClick={() => photoInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
+                        onClick={() => setLightboxSlot('in')}
+                        className="flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-200 text-[10.5px] font-bold whitespace-nowrap cursor-pointer"
                       >
-                        <Camera className="w-3.5 h-3.5 text-purple-300" />
-                        <span>แนบรูปหลักฐาน</span>
+                        <Expand className="w-3 h-3 shrink-0" />
+                        <span>ขยายดู</span>
                       </button>
-                    )}
-                  </div>
+                      <button
+                        type="button"
+                        disabled={compressingSlot !== null}
+                        onClick={() => inPhotoInputRef.current?.click()}
+                        title="เปลี่ยนรูปเข้างาน"
+                        className="flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[10.5px] font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className="w-3 h-3 shrink-0" />
+                        <span>เปลี่ยนรูป</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setClockInPhotoUrl('')}
+                        title="ลบรูปเข้างาน"
+                        aria-label="ลบรูปหลักฐานเข้างาน"
+                        className="p-1.5 rounded-lg bg-rose-950/50 hover:bg-rose-900/60 border border-rose-800/70 text-rose-300 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={compressingSlot !== null}
+                      onClick={() => inPhotoInputRef.current?.click()}
+                      className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[10.5px] font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      <Camera className="w-3 h-3 text-emerald-400 shrink-0" />
+                      <span>อัปโหลดรูปเข้า</span>
+                    </button>
+                  )}
+
+                  <input
+                    ref={inPhotoInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handlePhotoFileChange('in', e)}
+                    className="hidden"
+                    aria-label="เลือกรูปหลักฐานเข้างาน"
+                  />
                 </div>
 
-                <input
-                  ref={photoInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePhotoFileChange}
-                  className="hidden"
-                  aria-label="เลือกรูปหลักฐานการทำงาน"
-                />
+                {/* Right Slot: รูปหลักฐานออกงาน */}
+                <div className="min-w-0 rounded-2xl p-2.5 bg-slate-900/90 border border-indigo-500/30 space-y-2 flex flex-col justify-between">
+                  <div className="text-[11px] font-bold text-indigo-300 truncate">
+                    รูปหลักฐานออกงาน
+                  </div>
+
+                  {clockOutPhotoUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setLightboxSlot('out')}
+                      className="w-full h-24 rounded-xl overflow-hidden border border-slate-700 hover:border-indigo-400 transition-colors cursor-pointer bg-slate-950"
+                      title="แตะเพื่อขยายดูรูปหลักฐานออกงาน"
+                    >
+                      <img
+                        src={clockOutPhotoUrl}
+                        alt="รูปหลักฐานออกงาน"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={compressingSlot !== null}
+                      onClick={() => outPhotoInputRef.current?.click()}
+                      className="w-full h-24 rounded-xl border border-dashed border-slate-700 hover:border-indigo-400 bg-slate-950/70 flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-indigo-300 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {compressingSlot === 'out' ? (
+                        <Loader2 className="w-5 h-5 animate-spin text-indigo-400" />
+                      ) : (
+                        <Camera className="w-5 h-5 text-indigo-400/80" />
+                      )}
+                      <span className="text-[10.5px] font-semibold">
+                        {compressingSlot === 'out' ? 'กำลังบีบอัด...' : 'แนบรูปออกงาน'}
+                      </span>
+                    </button>
+                  )}
+
+                  {clockOutPhotoUrl ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setLightboxSlot('out')}
+                        className="flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/35 text-indigo-200 text-[10.5px] font-bold whitespace-nowrap cursor-pointer"
+                      >
+                        <Expand className="w-3 h-3 shrink-0" />
+                        <span>ขยายดู</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={compressingSlot !== null}
+                        onClick={() => outPhotoInputRef.current?.click()}
+                        title="เปลี่ยนรูปออกงาน"
+                        className="flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[10.5px] font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className="w-3 h-3 shrink-0" />
+                        <span>เปลี่ยนรูป</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setClockOutPhotoUrl('')}
+                        title="ลบรูปออกงาน"
+                        aria-label="ลบรูปหลักฐานออกงาน"
+                        className="p-1.5 rounded-lg bg-rose-950/50 hover:bg-rose-900/60 border border-rose-800/70 text-rose-300 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={compressingSlot !== null}
+                      onClick={() => outPhotoInputRef.current?.click()}
+                      className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[10.5px] font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      <Camera className="w-3 h-3 text-indigo-400 shrink-0" />
+                      <span>อัปโหลดรูปออก</span>
+                    </button>
+                  )}
+
+                  <input
+                    ref={outPhotoInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handlePhotoFileChange('out', e)}
+                    className="hidden"
+                    aria-label="เลือกรูปหลักฐานออกงาน"
+                  />
+                </div>
               </div>
 
               {photoError && (
-                <p className="text-[11px] text-rose-400 font-medium">{photoError}</p>
+                <p className="text-[11px] text-rose-400 font-medium px-1">{photoError}</p>
               )}
             </div>
 
@@ -671,28 +796,26 @@ export const RecordModal: React.FC<RecordModalProps> = ({
       </div>
 
       {/* Full-Screen Evidence Photo Lightbox */}
-      {isLightboxOpen && evidencePhotoUrl && (
+      {lightboxSlot && lightboxPhotoUrl && (
         <div
           className="fixed inset-0 z-[60] bg-slate-950/95 backdrop-blur-md flex flex-col items-center justify-center p-4"
-          onClick={() => setIsLightboxOpen(false)}
+          onClick={() => setLightboxSlot(null)}
         >
           <div
             className="w-full max-w-2xl flex items-center justify-between gap-2 mb-3 text-white"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="min-w-0">
-              <div className="text-sm font-bold truncate">
-                รูปหลักฐานการทำงาน • {shortThaiDate}
-              </div>
-              {(clockInTime || clockOutTime) && (
+              <div className="text-sm font-bold truncate">{lightboxTitle}</div>
+              {lightboxTimeText && (
                 <div className="text-xs font-mono tabular-nums text-slate-400">
-                  เข้า {clockInTime || '--:--'} · ออก {clockOutTime || '--:--'}
+                  {lightboxTimeText}
                 </div>
               )}
             </div>
             <button
               type="button"
-              onClick={() => setIsLightboxOpen(false)}
+              onClick={() => setLightboxSlot(null)}
               aria-label="ปิดภาพขยาย"
               className="min-h-[44px] min-w-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center cursor-pointer shrink-0"
             >
@@ -701,8 +824,8 @@ export const RecordModal: React.FC<RecordModalProps> = ({
           </div>
 
           <img
-            src={evidencePhotoUrl}
-            alt={`รูปหลักฐานการทำงาน ${shortThaiDate}`}
+            src={lightboxPhotoUrl}
+            alt={lightboxTitle}
             referrerPolicy="no-referrer"
             onClick={(e) => e.stopPropagation()}
             className="max-h-[80dvh] max-w-[94vw] rounded-2xl border border-slate-800 shadow-2xl object-contain"

@@ -1385,6 +1385,8 @@ export default function App() {
           note: old.note || r.note,
           ...(old.clockInTime ? { clockInTime: old.clockInTime } : {}),
           ...(old.clockOutTime ? { clockOutTime: old.clockOutTime } : {}),
+          ...(old.clockInPhotoUrl ? { clockInPhotoUrl: old.clockInPhotoUrl } : {}),
+          ...(old.clockOutPhotoUrl ? { clockOutPhotoUrl: old.clockOutPhotoUrl } : {}),
           ...(old.evidencePhotoUrl ? { evidencePhotoUrl: old.evidencePhotoUrl } : {}),
         };
       }
@@ -2275,6 +2277,7 @@ export default function App() {
           isOpen={isRecordModalOpen}
           onClose={() => setIsRecordModalOpen(false)}
           record={selectedRecord}
+          records={currentRecords}
           onSave={handleUpdateRecord}
           summary={summary}
           settings={currentCycleSettings}

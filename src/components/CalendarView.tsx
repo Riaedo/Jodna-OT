@@ -16,9 +16,13 @@ import { useMoneyVisibility, MONEY_MASK } from '../context/MoneyVisibilityContex
 import { compressEvidencePhoto } from '../utils/imageCompression';
 import {
   calculateAutoOtFromClockTimes,
+  detectWorkWeekType,
   formatCurrentTimeHHmm,
   formatThaiShortDate,
+  getEffectiveClockInPhoto,
+  getEffectiveClockOutPhoto,
   getLocalTodayDateString,
+  hasAnyEvidencePhoto,
 } from '../utils/timeTracking';
 
 interface CalendarViewProps {
@@ -49,8 +53,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const { isMoneyHidden } = useMoneyVisibility();
   const hasWorkStartDate = Boolean(settings.workStartDate && settings.workStartDate.trim() !== '');
   const todayDateStr = useMemo(() => getLocalTodayDateString(), []);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+
+  const clockInPhotoRef = useRef<HTMLInputElement | null>(null);
+  const clockOutPhotoRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingSlot, setUploadingSlot] = useState<'in' | 'out' | null>(null);
   const [liveTimeHHmm, setLiveTimeHHmm] = useState<string>(() => formatCurrentTimeHHmm());
 
   useEffect(() => {
@@ -64,6 +70,25 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     if (todayRecord) return todayRecord;
     return records.find((r) => r.date === todayDateStr) || null;
   }, [todayRecord, records, todayDateStr]);
+
+  const todayWorkWeekType = useMemo(
+    () =>
+      detectWorkWeekType({
+        date: effectiveTodayRecord?.date || todayDateStr,
+        shiftGroup: settings.shiftGroup,
+        records,
+      }),
+    [effectiveTodayRecord?.date, todayDateStr, settings.shiftGroup, records]
+  );
+
+  const todayClockInPhoto = useMemo(
+    () => getEffectiveClockInPhoto(effectiveTodayRecord),
+    [effectiveTodayRecord]
+  );
+  const todayClockOutPhoto = useMemo(
+    () => getEffectiveClockOutPhoto(effectiveTodayRecord),
+    [effectiveTodayRecord]
+  );
 
   const { leadingPadding, trailingPadding } = useMemo(() => {
     if ((!hasWorkStartDate && (!records || records.length === 0)) || !records || records.length === 0) {
@@ -92,10 +117,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setLiveTimeHHmm(nowTime);
 
     const autoOt = calculateAutoOtFromClockTimes({
+      date: effectiveTodayRecord.date,
       clockInTime: effectiveTodayRecord.clockInTime,
       clockOutTime: nowTime,
       shiftPeriod: effectiveTodayRecord.shiftPeriod || 'DAY',
       shiftType: effectiveTodayRecord.shiftType || 'NORMAL',
+      shiftGroup: settings.shiftGroup,
+      records,
       summary,
     });
 
@@ -114,35 +142,43 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
     const otMsg =
       autoOt.totalHours > 0
-        ? ` · คำนวณ OT อัตโนมัติ ${autoOt.totalHours} ชม. (${autoOt.primaryMultiplierLabel})`
+        ? ` · OT อัตโนมัติ ${autoOt.totalHours} ชม. (${autoOt.primaryMultiplierLabel})`
         : '';
     await onQuickSaveRecord(updated, `บันทึกออกงานวันนี้ ${nowTime} น.${otMsg}`);
   };
 
-  const handleAttachPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAttachPhotoChange = async (
+    slot: 'in' | 'out',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !effectiveTodayRecord || !onQuickSaveRecord) return;
 
-    setIsUploadingPhoto(true);
+    setUploadingSlot(slot);
     try {
       const compressed = await compressEvidencePhoto(file);
       const updated: DailyRecord = {
         ...effectiveTodayRecord,
-        evidencePhotoUrl: compressed.dataUrl,
+        ...(slot === 'in'
+          ? { clockInPhotoUrl: compressed.dataUrl, evidencePhotoUrl: undefined }
+          : { clockOutPhotoUrl: compressed.dataUrl }),
         isBeforeWorkStart: false,
       };
-      await onQuickSaveRecord(updated, 'แนบรูปหลักฐานการทำงานวันนี้สำเร็จ');
+      await onQuickSaveRecord(
+        updated,
+        slot === 'in' ? 'แนบรูปหลักฐานเข้างานวันนี้สำเร็จ' : 'แนบรูปหลักฐานออกงานวันนี้สำเร็จ'
+      );
     } catch (err: any) {
       if (onNotify) {
         onNotify(err?.message || 'ไม่สามารถแนบรูปภาพได้ กรุณาลองใหม่');
       }
     } finally {
-      setIsUploadingPhoto(false);
+      setUploadingSlot(null);
     }
   };
 
-  // Build concise 1-line summary for today's Auto Clock-In card
+  // Concise 1-line summary for today's Auto Clock-In card
   const todaySummaryText = useMemo(() => {
     const dateLabel = formatThaiShortDate(effectiveTodayRecord?.date || todayDateStr);
     if (!effectiveTodayRecord) {
@@ -156,8 +192,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     if (effectiveTodayRecord.clockOutTime) {
       parts.push(`ออก ${effectiveTodayRecord.clockOutTime}`);
     }
-    if (effectiveTodayRecord.evidencePhotoUrl) {
-      parts.push('แนบภาพแล้ว');
+    if (todayClockInPhoto && todayClockOutPhoto) {
+      parts.push('รูปเข้า+ออก ✓');
+    } else if (todayClockInPhoto) {
+      parts.push('รูปเข้า ✓');
+    } else if (todayClockOutPhoto) {
+      parts.push('รูปออก ✓');
     }
 
     const otTotal = round2(
@@ -174,7 +214,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     const otSuffix = otTotal > 0 ? ` (${otTotal} ชม. OT)` : '';
     const joined = parts.length > 0 ? parts.join(' · ') : 'บันทึกแล้ว';
     return `วันนี้ ${dateLabel}: ${joined}${otSuffix}`;
-  }, [effectiveTodayRecord, todayDateStr]);
+  }, [effectiveTodayRecord, todayDateStr, todayClockInPhoto, todayClockOutPhoto]);
 
   if (!records || records.length === 0) {
     return (
@@ -195,9 +235,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   return (
-    <div className="space-y-2.5 sm:space-y-3 min-w-0">
+    <div className="space-y-2.5 sm:space-y-3 min-w-0 max-w-full overflow-x-hidden">
       {/* 1. Compact 2-Row Shift Calendar Header Card (Dark Neon) */}
-      <div className="bg-gradient-to-br from-slate-950 via-[#0f1428] to-slate-950 rounded-2xl p-2.5 sm:p-3 border border-indigo-500/25 shadow-lg shadow-slate-950/30 text-white space-y-2">
+      <div className="bg-gradient-to-br from-slate-950 via-[#0f1428] to-slate-950 rounded-2xl p-2.5 sm:p-3 border border-indigo-500/25 shadow-lg shadow-slate-950/30 text-white space-y-2 overflow-hidden">
         {/* Row 1: Cycle Range (left) + View Pay Slip CTA (right) */}
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -222,10 +262,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         {/* Row 2: Shift Info (left) + Live Total OT Hours Badge (right) */}
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-300 min-w-0 truncate">
-            <span className="font-bold text-emerald-300 whitespace-nowrap">
+            <span className="font-bold text-emerald-300 whitespace-nowrap shrink-0">
               กะ {settings.shiftGroup}
             </span>
-            <span className="text-slate-600" aria-hidden="true">·</span>
+            <span className="text-slate-600 shrink-0" aria-hidden="true">·</span>
             <span className="truncate text-slate-300">
               {settings.shiftWorkEnabled ? 'สลับ Day/Night' : 'เวลาปกติ'}
             </span>
@@ -245,130 +285,169 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
       </div>
 
-      {/* 2. Auto Clock-In Card ("ลงเวลาทำงานอัตโนมัติ") with Emerald-to-Purple Gradient Border */}
+      {/* 2. Auto Clock-In Card ("ลงเวลาทำงานอัตโนมัติ") — 2-Column Layout with Dual Photo Upload */}
       {effectiveTodayRecord && onQuickSaveRecord && (
-        <div className="p-[1px] rounded-2xl bg-gradient-to-r from-emerald-500/70 via-cyan-500/45 to-purple-500/70 shadow-lg shadow-slate-950/30">
-          <div className="bg-slate-950/95 rounded-[15px] p-2.5 sm:p-3 space-y-2">
+        <div className="p-[1px] rounded-2xl bg-gradient-to-r from-emerald-500/70 via-cyan-500/45 to-purple-500/70 shadow-lg shadow-slate-950/30 overflow-hidden">
+          <div className="bg-slate-950/95 rounded-[15px] p-2.5 sm:p-3 space-y-2 overflow-hidden">
             {/* Micro-header */}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] sm:text-xs font-bold text-slate-100 tracking-tight">
-                ลงเวลาทำงานอัตโนมัติ
-              </span>
-              <span className="text-[11px] font-mono tabular-nums font-semibold text-emerald-300/90">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[11px] sm:text-xs font-bold text-slate-100 tracking-tight truncate">
+                  ลงเวลาทำงานอัตโนมัติ
+                </span>
+                <span className="text-[10px] font-semibold text-cyan-300/90 whitespace-nowrap shrink-0">
+                  · {todayWorkWeekType === '6-DAY' ? 'สัปดาห์ 6 วัน' : 'สัปดาห์ 5 วัน'}
+                </span>
+              </div>
+              <span className="text-[11px] font-mono tabular-nums font-semibold text-emerald-300/90 whitespace-nowrap shrink-0">
                 {liveTimeHHmm} น.
               </span>
             </div>
 
-            {/* 3-Column Action Grid */}
-            <div className="grid grid-cols-3 gap-2">
-              {/* 1. Clock In (Emerald) */}
-              <button
-                type="button"
-                onClick={handleClockIn}
-                className="min-w-0 min-h-[62px] rounded-xl px-2 py-2 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/60 active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer"
-              >
-                <div className="flex items-center gap-1 text-emerald-300">
-                  <LogIn className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[11px] sm:text-xs font-bold whitespace-nowrap">
-                    บันทึกเข้างาน
+            {/* 2-Column Action Grid (Left = Clock In + Photo In | Right = Clock Out + Photo Out) */}
+            <div className="grid grid-cols-2 gap-2">
+              {/* LEFT COLUMN: เข้างาน */}
+              <div className="min-w-0 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={handleClockIn}
+                  className="w-full min-w-0 min-h-[54px] rounded-xl px-2.5 py-2 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/60 active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer"
+                >
+                  <div className="flex items-center justify-center gap-1 text-emerald-300 min-w-0">
+                    <LogIn className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-xs font-bold whitespace-nowrap">บันทึกเข้างาน</span>
+                  </div>
+                  <span
+                    className={`text-xs font-mono tabular-nums font-bold truncate max-w-full ${
+                      effectiveTodayRecord.clockInTime ? 'text-emerald-200' : 'text-emerald-400/70'
+                    }`}
+                  >
+                    {effectiveTodayRecord.clockInTime
+                      ? `${effectiveTodayRecord.clockInTime} น.`
+                      : 'แตะลงเวลา'}
                   </span>
-                </div>
-                <span
-                  className={`text-[11px] sm:text-xs font-mono tabular-nums font-bold ${
-                    effectiveTodayRecord.clockInTime ? 'text-emerald-200' : 'text-emerald-400/70'
+                </button>
+
+                <button
+                  type="button"
+                  disabled={uploadingSlot !== null}
+                  onClick={() => clockInPhotoRef.current?.click()}
+                  className={`w-full min-w-0 min-h-[38px] rounded-xl px-2 py-1.5 border active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                    todayClockInPhoto
+                      ? 'bg-emerald-950/30 hover:bg-emerald-950/50 border-emerald-500/45 text-emerald-200'
+                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-300'
                   }`}
                 >
-                  {effectiveTodayRecord.clockInTime
-                    ? `${effectiveTodayRecord.clockInTime} น.`
-                    : 'แตะลงเวลา'}
-                </span>
-              </button>
-
-              {/* 2. Clock Out (Indigo) */}
-              <button
-                type="button"
-                onClick={handleClockOut}
-                className="min-w-0 min-h-[62px] rounded-xl px-2 py-2 bg-indigo-950/45 hover:bg-indigo-900/55 border border-indigo-500/60 active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer"
-              >
-                <div className="flex items-center gap-1 text-indigo-300">
-                  <LogOut className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[11px] sm:text-xs font-bold whitespace-nowrap">
-                    บันทึกออกงาน
-                  </span>
-                </div>
-                <span
-                  className={`text-[11px] sm:text-xs font-mono tabular-nums font-bold ${
-                    effectiveTodayRecord.clockOutTime ? 'text-indigo-200' : 'text-indigo-400/70'
-                  }`}
-                >
-                  {effectiveTodayRecord.clockOutTime
-                    ? `${effectiveTodayRecord.clockOutTime} น.`
-                    : 'แตะลงเวลา'}
-                </span>
-              </button>
-
-              {/* 3. Attach Evidence Photo (Dark Slate) */}
-              <button
-                type="button"
-                disabled={isUploadingPhoto}
-                onClick={() => fileInputRef.current?.click()}
-                className="min-w-0 min-h-[62px] rounded-xl px-2 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-700/90 active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer disabled:opacity-60"
-              >
-                {isUploadingPhoto ? (
-                  <>
-                    <Loader2 className="w-4 h-4 text-purple-400 animate-spin" />
-                    <span className="text-[10.5px] font-semibold text-slate-300 whitespace-nowrap">
-                      กำลังบีบอัด...
-                    </span>
-                  </>
-                ) : effectiveTodayRecord.evidencePhotoUrl ? (
-                  <>
-                    <div className="flex items-center gap-1.5">
+                  {uploadingSlot === 'in' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" />
+                      <span className="text-[11px] font-semibold truncate">กำลังบีบอัด...</span>
+                    </>
+                  ) : todayClockInPhoto ? (
+                    <>
                       <img
-                        src={effectiveTodayRecord.evidencePhotoUrl}
-                        alt="รูปหลักฐานวันนี้"
+                        src={todayClockInPhoto}
+                        alt="รูปหลักฐานเข้างาน"
                         referrerPolicy="no-referrer"
                         className="w-5 h-5 rounded object-cover border border-emerald-400/60 shrink-0"
                       />
-                      <span className="text-[11px] font-bold text-emerald-300 whitespace-nowrap inline-flex items-center gap-0.5">
-                        แนบรูปแล้ว
-                        <Check className="w-3 h-3 shrink-0" />
+                      <span className="text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-0.5">
+                        รูปเข้า
+                        <Check className="w-3 h-3 text-emerald-400 shrink-0" />
                       </span>
-                    </div>
-                    <span className="text-[10px] text-slate-400 whitespace-nowrap">
-                      แตะเพื่อเปลี่ยนรูป
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex items-center gap-1 text-purple-300">
-                      <Camera className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-[11px] sm:text-xs font-bold whitespace-nowrap">
-                        แนบรูปหลักฐาน
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-slate-400 whitespace-nowrap">
-                      กล้อง / แกลเลอรี
-                    </span>
-                  </>
-                )}
-              </button>
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span className="text-[11px] font-semibold whitespace-nowrap">แนบรูปเข้า</span>
+                    </>
+                  )}
+                </button>
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleAttachPhotoChange}
-                className="hidden"
-                aria-label="แนบรูปหลักฐานการทำงานวันนี้"
-              />
+                <input
+                  ref={clockInPhotoRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleAttachPhotoChange('in', e)}
+                  className="hidden"
+                  aria-label="แนบรูปหลักฐานเข้างานวันนี้"
+                />
+              </div>
+
+              {/* RIGHT COLUMN: ออกงาน */}
+              <div className="min-w-0 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={handleClockOut}
+                  className="w-full min-w-0 min-h-[54px] rounded-xl px-2.5 py-2 bg-indigo-950/45 hover:bg-indigo-900/55 border border-indigo-500/60 active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer"
+                >
+                  <div className="flex items-center justify-center gap-1 text-indigo-300 min-w-0">
+                    <LogOut className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-xs font-bold whitespace-nowrap">บันทึกออกงาน</span>
+                  </div>
+                  <span
+                    className={`text-xs font-mono tabular-nums font-bold truncate max-w-full ${
+                      effectiveTodayRecord.clockOutTime ? 'text-indigo-200' : 'text-indigo-400/70'
+                    }`}
+                  >
+                    {effectiveTodayRecord.clockOutTime
+                      ? `${effectiveTodayRecord.clockOutTime} น.`
+                      : 'แตะลงเวลา'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={uploadingSlot !== null}
+                  onClick={() => clockOutPhotoRef.current?.click()}
+                  className={`w-full min-w-0 min-h-[38px] rounded-xl px-2 py-1.5 border active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                    todayClockOutPhoto
+                      ? 'bg-indigo-950/35 hover:bg-indigo-950/55 border-indigo-500/45 text-indigo-200'
+                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-300'
+                  }`}
+                >
+                  {uploadingSlot === 'out' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 text-indigo-400 animate-spin shrink-0" />
+                      <span className="text-[11px] font-semibold truncate">กำลังบีบอัด...</span>
+                    </>
+                  ) : todayClockOutPhoto ? (
+                    <>
+                      <img
+                        src={todayClockOutPhoto}
+                        alt="รูปหลักฐานออกงาน"
+                        referrerPolicy="no-referrer"
+                        className="w-5 h-5 rounded object-cover border border-indigo-400/60 shrink-0"
+                      />
+                      <span className="text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-0.5">
+                        รูปออก
+                        <Check className="w-3 h-3 text-indigo-400 shrink-0" />
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                      <span className="text-[11px] font-semibold whitespace-nowrap">แนบรูปออก</span>
+                    </>
+                  )}
+                </button>
+
+                <input
+                  ref={clockOutPhotoRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleAttachPhotoChange('out', e)}
+                  className="hidden"
+                  aria-label="แนบรูปหลักฐานออกงานวันนี้"
+                />
+              </div>
             </div>
 
             {/* Compact 1-line status summary underneath (tappable to open today's modal) */}
             <button
               type="button"
               onClick={() => onSelectDate(effectiveTodayRecord)}
-              className="w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800/90 transition-colors cursor-pointer"
+              className="w-full min-w-0 overflow-hidden text-left px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800/90 transition-colors cursor-pointer"
             >
               <p className="text-[11px] text-slate-300 font-mono tabular-nums truncate">
                 {todaySummaryText}
@@ -413,7 +492,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
 
         {/* 7-Column Calendar Grid */}
-        <div className="p-2 sm:p-3.5">
+        <div className="p-1.5 sm:p-3.5">
           {/* Day of Week Header */}
           <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-1.5 text-center text-[10px] sm:text-xs font-bold">
             <div className="text-rose-400 bg-rose-950/40 py-1 rounded-lg border border-rose-900/50">อา.</div>
@@ -431,7 +510,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               Array.from({ length: leadingPadding }).map((_, idx) => (
                 <div
                   key={`pad-start-${idx}`}
-                  className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[86px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-800/60 bg-slate-900/25 pointer-events-none select-none flex items-center justify-center"
+                  className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[88px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-800/60 bg-slate-900/25 pointer-events-none select-none flex items-center justify-center"
                 >
                   <span className="text-[10px] text-slate-700 font-mono">•</span>
                 </div>
@@ -457,7 +536,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               const ot3_0 = Number(r.ot3_0) || 0;
               const totalDayHours = ot1_5 + ot1_0 + ot3_0;
               const isNight = r.shiftPeriod === 'NIGHT';
-              const hasPhoto = Boolean(r.evidencePhotoUrl);
+              const hasPhoto = hasAnyEvidencePhoto(r);
 
               const dayEarn =
                 ot1_5 * summary.ot1_5_rate +
@@ -470,13 +549,26 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               const isAfterLatest = Boolean(latestDate && r.date > latestDate);
               const isOutOfRange = isBeforeStart || isAfterLatest;
 
+              const statusBadge = isHoliday
+                ? { code: 'H', cls: 'bg-amber-950 text-amber-300 border-amber-700/70' }
+                : isSick
+                ? { code: 'E', cls: 'bg-rose-950 text-rose-300 border-rose-700/70' }
+                : isPersonal
+                ? { code: 'D', cls: 'bg-orange-950 text-orange-300 border-orange-700/70' }
+                : isVacation
+                ? { code: 'J', cls: 'bg-teal-950 text-teal-300 border-teal-700/70' }
+                : null;
+
+              const showShiftIcon = !isOutOfRange && settings.shiftWorkEnabled;
+              const hasBothShiftAndStatus = Boolean(showShiftIcon && statusBadge);
+
               return (
                 <div
                   key={r.id}
                   onClick={() => {
                     if (!isOutOfRange) onSelectDate(r);
                   }}
-                  className={`min-w-0 overflow-hidden min-h-[72px] sm:min-h-[86px] rounded-lg p-1 sm:p-1.5 border transition-all duration-150 flex flex-col justify-between relative group ${
+                  className={`min-w-0 overflow-hidden min-h-[72px] sm:min-h-[88px] rounded-lg p-1 sm:p-1.5 gap-0.5 border transition-all duration-150 flex flex-col justify-between relative group ${
                     isOutOfRange
                       ? 'bg-slate-900/40 border-dashed border-slate-800/80 opacity-40 cursor-not-allowed'
                       : 'cursor-pointer hover:-translate-y-0.5 ' +
@@ -494,127 +586,126 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           : 'bg-slate-900/90 border-slate-800 hover:border-indigo-500/70')
                   }`}
                 >
-                  {/* Top Row: Day Number + DOW + Shift/Status Badge */}
-                  <div className="flex items-start justify-between gap-0.5">
-                    <div className="flex items-baseline gap-0.5 sm:gap-1 min-w-0">
-                      <span
-                        className={`text-xs sm:text-sm font-black leading-none font-mono tabular-nums ${
-                          isOutOfRange
-                            ? 'text-slate-500'
-                            : isToday
-                            ? 'text-emerald-300'
-                            : isSick
-                            ? 'text-rose-400'
-                            : isPersonal
-                            ? 'text-orange-400'
-                            : isVacation
-                            ? 'text-teal-400'
-                            : isHoliday
-                            ? 'text-amber-300'
-                            : isWeekend
-                            ? 'text-indigo-300'
-                            : 'text-slate-100'
-                        }`}
-                      >
-                        {r.dayNumber}
-                      </span>
-                      <span
-                        className={`text-[8px] sm:text-[9.5px] font-bold ${
-                          dayOfWeekIdx === 0
-                            ? 'text-rose-400'
-                            : dayOfWeekIdx === 6
-                            ? 'text-purple-400'
-                            : 'text-slate-500'
-                        }`}
-                      >
-                        {dowThai}
-                      </span>
-                      {r.dayNumber === 1 && (
-                        <span className="text-[7px] sm:text-[7.5px] font-extrabold px-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700/70 leading-tight">
-                          {thaiMonthAbbr}
+                  {/* Top Header Block: Overflow-Proof Date + Weekday + Shift Icon + Status Badge */}
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center justify-between gap-0.5 min-w-0">
+                      <div className="flex items-baseline gap-0.5 min-w-0 overflow-hidden">
+                        <span
+                          className={`text-[11px] sm:text-sm font-black leading-none font-mono tabular-nums shrink-0 ${
+                            isOutOfRange
+                              ? 'text-slate-500'
+                              : isToday
+                              ? 'text-emerald-300'
+                              : isSick
+                              ? 'text-rose-400'
+                              : isPersonal
+                              ? 'text-orange-400'
+                              : isVacation
+                              ? 'text-teal-400'
+                              : isHoliday
+                              ? 'text-amber-300'
+                              : isWeekend
+                              ? 'text-indigo-300'
+                              : 'text-slate-100'
+                          }`}
+                        >
+                          {r.dayNumber}
                         </span>
-                      )}
-                    </div>
+                        <span
+                          className={`text-[7.5px] sm:text-[9px] font-bold leading-none truncate ${
+                            dayOfWeekIdx === 0
+                              ? 'text-rose-400'
+                              : dayOfWeekIdx === 6
+                              ? 'text-purple-400'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          {dowThai}
+                        </span>
+                      </div>
 
-                    <div className="flex items-center gap-0.5 min-w-0 shrink">
+                      {/* Right slot: compact icon or single status badge */}
                       {isBeforeStart ? (
-                        <span className="text-[7px] px-0.5 rounded bg-slate-800 text-slate-500 font-semibold truncate max-w-full">
-                          ก่อนเริ่ม
+                        <span className="text-[7px] px-0.5 rounded bg-slate-800 text-slate-500 font-semibold leading-tight shrink-0">
+                          -
                         </span>
                       ) : isAfterLatest ? (
-                        <span className="text-[7.5px] px-0.5 text-slate-600 font-semibold">-</span>
-                      ) : (
-                        <>
-                          {settings.shiftWorkEnabled && (
-                            <span
-                              className={`text-[8px] font-bold px-0.5 rounded leading-tight ${
-                                isNight
-                                  ? 'bg-purple-900/90 text-purple-200'
-                                  : 'bg-amber-900/70 text-amber-200'
-                              }`}
-                            >
-                              {isNight ? '🌙' : '🌞'}
-                            </span>
-                          )}
-                          {isHoliday && (
-                            <span className="text-[8px] px-1 rounded bg-amber-950 text-amber-300 font-bold border border-amber-700/70">
-                              H
-                            </span>
-                          )}
-                          {isSick && (
-                            <span className="text-[8px] px-1 rounded bg-rose-950 text-rose-300 font-bold border border-rose-700/70">
-                              E
-                            </span>
-                          )}
-                          {isPersonal && (
-                            <span className="text-[8px] px-1 rounded bg-orange-950 text-orange-300 font-bold border border-orange-700/70">
-                              D
-                            </span>
-                          )}
-                          {isVacation && (
-                            <span className="text-[8px] px-1 rounded bg-teal-950 text-teal-300 font-bold border border-teal-700/70">
-                              J
-                            </span>
-                          )}
-                        </>
-                      )}
+                        <span className="text-[7.5px] text-slate-600 font-semibold leading-tight shrink-0">
+                          -
+                        </span>
+                      ) : showShiftIcon ? (
+                        <span
+                          className={`text-[8px] sm:text-[9px] leading-none px-0.5 py-0.5 rounded shrink-0 ${
+                            isNight
+                              ? 'bg-purple-900/90 text-purple-200'
+                              : 'bg-amber-900/70 text-amber-200'
+                          }`}
+                        >
+                          {isNight ? '🌙' : '🌞'}
+                        </span>
+                      ) : statusBadge ? (
+                        <span
+                          className={`text-[8px] sm:text-[9px] px-1 leading-tight rounded font-bold border shrink-0 ${statusBadge.cls}`}
+                        >
+                          {statusBadge.code}
+                        </span>
+                      ) : null}
                     </div>
+
+                    {/* Second micro-row when BOTH shift icon & status badge exist (or day-1 month tag) so nothing clips on mobile */}
+                    {!isOutOfRange && (hasBothShiftAndStatus || r.dayNumber === 1) && (
+                      <div className="flex items-center justify-between gap-0.5 min-w-0">
+                        {r.dayNumber === 1 ? (
+                          <span className="text-[7px] sm:text-[8px] font-extrabold px-1 leading-tight rounded bg-indigo-950 text-indigo-300 border border-indigo-700/70 truncate">
+                            {thaiMonthAbbr}
+                          </span>
+                        ) : (
+                          <span />
+                        )}
+                        {hasBothShiftAndStatus && statusBadge && (
+                          <span
+                            className={`text-[8px] sm:text-[9px] px-1 leading-tight rounded font-bold border shrink-0 ${statusBadge.cls}`}
+                          >
+                            {statusBadge.code}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Middle: OT Badges or Clock-In Indicator */}
-                  <div className="my-0.5">
+                  {/* Middle: Compact OT Pills or Clock-In/Out Times */}
+                  <div className="min-w-0 overflow-hidden">
                     {isBeforeStart ? (
-                      <div className="text-[8px] text-slate-600 text-center py-0.5 truncate">
-                        ก่อนเริ่มงาน
+                      <div className="text-[7.5px] text-slate-600 text-center truncate">
+                        ก่อนเริ่ม
                       </div>
                     ) : totalDayHours > 0 ? (
-                      <div className="space-y-0.5">
+                      <div className="space-y-0.5 min-w-0">
                         {ot1_5 > 0 && (
-                          <div className="text-[7.5px] sm:text-[9px] font-bold px-0.5 sm:px-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center justify-between font-mono tabular-nums">
-                            <span>1.5x</span>
-                            <span>{ot1_5}h</span>
+                          <div className="text-[8px] sm:text-[10px] leading-tight font-bold px-0.5 sm:px-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center justify-between gap-0.5 font-mono tabular-nums min-w-0 overflow-hidden">
+                            <span className="truncate">1.5x</span>
+                            <span className="shrink-0">{ot1_5}h</span>
                           </div>
                         )}
                         {ot1_0 > 0 && (
-                          <div className="text-[7.5px] sm:text-[9px] font-bold px-0.5 sm:px-1 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center justify-between font-mono tabular-nums">
-                            <span>1.0x</span>
-                            <span>{ot1_0}h</span>
+                          <div className="text-[8px] sm:text-[10px] leading-tight font-bold px-0.5 sm:px-1 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center justify-between gap-0.5 font-mono tabular-nums min-w-0 overflow-hidden">
+                            <span className="truncate">1.0x</span>
+                            <span className="shrink-0">{ot1_0}h</span>
                           </div>
                         )}
                         {ot3_0 > 0 && (
-                          <div className="text-[7.5px] sm:text-[9px] font-bold px-0.5 sm:px-1 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 flex items-center justify-between font-mono tabular-nums">
-                            <span>3.0x</span>
-                            <span>{ot3_0}h</span>
+                          <div className="text-[8px] sm:text-[10px] leading-tight font-bold px-0.5 sm:px-1 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 flex items-center justify-between gap-0.5 font-mono tabular-nums min-w-0 overflow-hidden">
+                            <span className="truncate">3.0x</span>
+                            <span className="shrink-0">{ot3_0}h</span>
                           </div>
                         )}
                       </div>
                     ) : r.clockInTime || r.clockOutTime ? (
-                      <div className="text-[7.5px] sm:text-[8.5px] font-mono tabular-nums text-cyan-300/90 text-center truncate">
+                      <div className="text-[7.5px] sm:text-[9px] leading-tight font-mono tabular-nums text-cyan-300/90 text-center truncate">
                         {r.clockInTime || '--:--'}
-                        {r.clockOutTime ? `-${r.clockOutTime}` : ''}
                       </div>
                     ) : (
-                      <div className="text-[8px] sm:text-[9px] text-slate-600 text-center py-0.5 group-hover:text-indigo-400 font-medium truncate">
+                      <div className="text-[8px] sm:text-[9.5px] leading-tight text-slate-600 text-center group-hover:text-indigo-400 font-medium truncate">
                         {r.holidayName
                           ? r.holidayName.slice(0, 5)
                           : isLeave
@@ -628,24 +719,24 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     )}
                   </div>
 
-                  {/* Bottom: Earn Amount + Bottom-Right Camera Icon (📷) if Evidence Photo Attached */}
-                  <div className="pt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-0.5 text-[7.5px] sm:text-[9px]">
+                  {/* Bottom: Compact Currency Amount + Bottom-Right Camera Icon (📷) */}
+                  <div className="pt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-0.5 min-w-0 text-[8px] sm:text-[10px] leading-tight">
                     {isBeforeStart ? (
-                      <span className="text-slate-600 truncate">ยังไม่เริ่ม</span>
+                      <span className="text-slate-600 truncate min-w-0">ยังไม่เริ่ม</span>
                     ) : dayEarn > 0 ? (
-                      <span className="font-bold text-emerald-400 truncate font-mono tabular-nums">
+                      <span className="font-bold text-emerald-400 truncate min-w-0 font-mono tabular-nums">
                         {isMoneyHidden
                           ? `+฿${MONEY_MASK}`
                           : `+฿${dayEarn >= 1000 ? Math.round(dayEarn) : formatCurrency(dayEarn)}`}
                       </span>
                     ) : (
-                      <span className="text-slate-500 truncate">
+                      <span className="text-slate-500 truncate min-w-0">
                         {r.shiftType === 'NORMAL' ? 'ปกติ' : '-'}
                       </span>
                     )}
 
-                    {!isBeforeStart && (
-                      hasPhoto ? (
+                    {!isBeforeStart &&
+                      (hasPhoto ? (
                         <span
                           title="มีรูปหลักฐานการทำงาน"
                           aria-label="มีรูปหลักฐานการทำงาน"
@@ -657,8 +748,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         <span className="text-slate-700 group-hover:text-indigo-400 shrink-0">
                           <Plus className="w-2 sm:w-2.5 h-2 sm:h-2.5" />
                         </span>
-                      )
-                    )}
+                      ))}
                   </div>
                 </div>
               );
@@ -669,7 +759,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               Array.from({ length: trailingPadding }).map((_, idx) => (
                 <div
                   key={`pad-end-${idx}`}
-                  className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[86px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-800/60 bg-slate-900/25 pointer-events-none select-none flex items-center justify-center"
+                  className="min-w-0 overflow-hidden min-h-[72px] sm:min-h-[88px] rounded-lg p-1 sm:p-1.5 border border-dashed border-slate-800/60 bg-slate-900/25 pointer-events-none select-none flex items-center justify-center"
                 >
                   <span className="text-[10px] text-slate-700 font-mono">•</span>
                 </div>
