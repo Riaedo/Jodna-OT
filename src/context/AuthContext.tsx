@@ -1,14 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { 
-  auth, 
-  googleProvider, 
-  signInWithPopup, 
-  signInWithRedirect, 
-  getRedirectResult, 
-  signOut, 
-  onAuthStateChanged, 
+import {
+  auth,
+  googleProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signOut,
+  onAuthStateChanged,
   User,
-  isMobileDevice
 } from '../firebase';
 import { syncUserProfile } from '../services/firestoreSync';
 
@@ -26,13 +25,12 @@ type BeforeLogoutCallback = (uid: string | null) => void;
 interface AuthContextType {
   user: User | null;
   loading: boolean;
+  isSigningIn: boolean;
   syncStatus: SyncStatus;
   authError: AuthErrorInfo | null;
   setSyncStatus: (status: SyncStatus) => void;
   clearAuthError: () => void;
-  signInWithGoogle: (method?: 'auto' | 'popup' | 'redirect') => Promise<void>;
-  signInWithGoogleRedirect: () => Promise<void>;
-  signInWithGooglePopup: () => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   registerBeforeLogout: (cb: BeforeLogoutCallback) => () => void;
 }
@@ -40,13 +38,12 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType>({
   user: null,
   loading: true,
+  isSigningIn: false,
   syncStatus: 'local',
   authError: null,
   setSyncStatus: () => {},
   clearAuthError: () => {},
   signInWithGoogle: async () => {},
-  signInWithGoogleRedirect: async () => {},
-  signInWithGooglePopup: async () => {},
   logout: async () => {},
   registerBeforeLogout: () => () => {},
 });
@@ -54,6 +51,7 @@ const AuthContext = createContext<AuthContextType>({
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isSigningIn, setIsSigningIn] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
   const [authError, setAuthError] = useState<AuthErrorInfo | null>(null);
 
@@ -71,21 +69,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const parseAuthError = (err: any): AuthErrorInfo => {
     const code = err?.code || 'auth/unknown-error';
     const currentDomain = typeof window !== 'undefined' ? window.location.hostname : '';
-    let message = err?.message || 'เกิดข้อผิดพลาดในการเข้าสู่ระบบ';
+    let message = 'ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่อีกครั้ง';
     let solution = '';
 
     if (code === 'auth/unauthorized-domain') {
       message = `โดเมน "${currentDomain}" ยังไม่ได้ถูกเพิ่มใน Authorized Domains ของ Firebase`;
       solution = `กรุณาเพิ่มโดเมน "${currentDomain}" ใน Firebase Console -> Authentication -> Settings -> Authorized Domains`;
-    } else if (code === 'auth/popup-closed-by-user') {
-      message = 'หน้าต่าง Popup เข้าสู่ระบบถูกปิดลงก่อนทำรายการเสร็จ';
-      solution = 'สามารถลองกดเข้าสู่ระบบอีกครั้ง หรือเลือกวิธี "เปลี่ยนหน้าเว็บ (Redirect)" เพื่อความเสถียรยิ่งขึ้น';
-    } else if (code === 'auth/popup-blocked') {
-      message = 'เบราว์เซอร์บล็อกหน้าต่าง Popup เข้าสู่ระบบ';
-      solution = 'กรุณาอนุญาต Pop-up ในเบราว์เซอร์ หรือกดใช้วิธี "เปลี่ยนหน้าเว็บ (Redirect)"';
-    } else if (code === 'auth/cancelled-popup-request') {
-      message = 'มีคำขอเข้าสู่ระบบซ้ำซ้อนหรือถูกยกเลิก';
-      solution = 'กรุณารอสักครู่แล้วลองใหม่อีกครั้ง';
+    } else if (code === 'auth/network-request-failed') {
+      message = 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาตรวจสอบสัญญาณแล้วลองใหม่อีกครั้ง';
+    } else if (code === 'auth/account-exists-with-different-credential') {
+      message = 'บัญชีอีเมลนี้ถูกเชื่อมต่อด้วยวิธีเข้าสู่ระบบอื่นแล้ว';
+    } else if (err?.message) {
+      message = `เข้าสู่ระบบไม่สำเร็จ (${code})`;
     }
 
     return {
@@ -98,41 +93,69 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     let isMounted = true;
+    let authStateReady = false;
+    let redirectReady = false;
 
-    // 1. Process result from redirect login on page mount
-    const redirectSeq = authSeqRef.current;
-    getRedirectResult(auth)
-      .then(async (result) => {
+    const finishLoadingIfReady = () => {
+      if (isMounted && authStateReady && redirectReady) {
+        setLoading(false);
+      }
+    };
+
+    // Safety timeout so offline devices never stall waiting on getRedirectResult
+    const redirectSafetyTimer = setTimeout(() => {
+      if (!redirectReady) {
+        redirectReady = true;
+        finishLoadingIfReady();
+      }
+    }, 2500);
+
+    // 1. Await redirect result on startup so redirect fallback completes cleanly
+    const processRedirectResult = async () => {
+      const redirectSeq = authSeqRef.current;
+      try {
+        const result = await getRedirectResult(auth);
         if (!isMounted) return;
         if (result?.user) {
+          setUser(result.user);
+          setAuthError(null);
           const targetUid = result.user.uid;
-          if (auth.currentUser?.uid !== targetUid || authSeqRef.current !== redirectSeq) {
-            return;
-          }
-          setSyncStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'saving');
+          const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          setSyncStatus(isOffline ? 'offline' : 'saving');
           try {
-            await syncUserProfile(result.user);
-            if (!isMounted || auth.currentUser?.uid !== targetUid || authSeqRef.current !== redirectSeq) {
-              return;
+            if (!isOffline) {
+              await syncUserProfile(result.user);
             }
-            setSyncStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'synced');
+            if (isMounted && auth.currentUser?.uid === targetUid && authSeqRef.current === redirectSeq) {
+              setSyncStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'synced');
+            }
           } catch (e) {
             console.error('Failed to sync profile after redirect login:', e);
-            if (!isMounted || auth.currentUser?.uid !== targetUid || authSeqRef.current !== redirectSeq) {
-              return;
+            if (isMounted && auth.currentUser?.uid === targetUid && authSeqRef.current === redirectSeq) {
+              setSyncStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'error');
             }
-            setSyncStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'error');
           }
         }
-      })
-      .catch((error) => {
+      } catch (error: any) {
         if (!isMounted) return;
-        console.error('Redirect sign-in error:', error);
-        setAuthError(parseAuthError(error));
-        setSyncStatus('error');
-      });
+        if (
+          error?.code !== 'auth/popup-closed-by-user' &&
+          error?.code !== 'auth/cancelled-popup-request'
+        ) {
+          console.error('Redirect sign-in error:', error);
+          setAuthError(parseAuthError(error));
+          setSyncStatus('error');
+        }
+      } finally {
+        clearTimeout(redirectSafetyTimer);
+        redirectReady = true;
+        finishLoadingIfReady();
+      }
+    };
 
-    // 2. Auth state observer
+    processRedirectResult();
+
+    // 2. Auth state observer updates user state immediately
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       if (!isMounted) return;
       const seq = ++authSeqRef.current;
@@ -161,13 +184,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         setSyncStatus('local');
       }
+
       if (isMounted && authSeqRef.current === seq) {
-        setLoading(false);
+        authStateReady = true;
+        finishLoadingIfReady();
       }
     });
 
     return () => {
       isMounted = false;
+      clearTimeout(redirectSafetyTimer);
       unsubscribe();
     };
   }, []);
@@ -176,24 +202,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthError(null);
   };
 
-  // Google Sign-In with Redirect (Best for Mobile & strict popup blockers)
-  const signInWithGoogleRedirect = async () => {
+  // Unified Google Sign-In: Popup first (Desktop & Mobile/iOS PWA), automatic Redirect fallback only when popup is blocked or unsupported
+  const signInWithGoogle = async () => {
+    if (isSigningIn) return;
     setAuthError(null);
+    setIsSigningIn(true);
     setSyncStatus('saving');
-    try {
-      await signInWithRedirect(auth, googleProvider);
-    } catch (error: any) {
-      console.error('signInWithRedirect failed:', error);
-      setAuthError(parseAuthError(error));
-      setSyncStatus('error');
-      throw error;
-    }
-  };
 
-  // Google Sign-In with Popup (Desktop standard)
-  const signInWithGooglePopup = async () => {
-    setAuthError(null);
-    setSyncStatus('saving');
+    googleProvider.setCustomParameters({ prompt: 'select_account' });
+
     try {
       const res = await signInWithPopup(auth, googleProvider);
       if (res.user) {
@@ -205,37 +222,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
     } catch (error: any) {
-      console.error('signInWithPopup failed:', error);
-      const parsed = parseAuthError(error);
-      setAuthError(parsed);
-      setSyncStatus('error');
-      throw error;
-    }
-  };
+      const code = error?.code || '';
 
-  // Smart Google Sign-In (Auto-detects Mobile vs PC, with automatic fallback)
-  const signInWithGoogle = async (method: 'auto' | 'popup' | 'redirect' = 'auto') => {
-    setAuthError(null);
-
-    // If explicit redirect or mobile device, use redirect
-    if (method === 'redirect' || (method === 'auto' && isMobileDevice())) {
-      return signInWithGoogleRedirect();
-    }
-
-    // Otherwise try popup first on desktop
-    try {
-      await signInWithGooglePopup();
-    } catch (popupErr: any) {
-      // If popup was blocked or closed by policy/COOP, attempt redirect fallback
-      if (
-        popupErr?.code === 'auth/popup-blocked' || 
-        popupErr?.code === 'auth/popup-closed-by-user' ||
-        popupErr?.code === 'auth/cancelled-popup-request'
-      ) {
-        console.warn('Popup interrupted, falling back to redirect flow...');
-        return signInWithGoogleRedirect();
+      // Silently ignore user closing the popup window
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setSyncStatus(auth.currentUser ? 'synced' : 'local');
+        return;
       }
-      throw popupErr;
+
+      // Automatic redirect fallback ONLY when popup is blocked or unsupported in this environment
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectError: any) {
+          console.error('signInWithRedirect fallback failed:', redirectError);
+          setAuthError(parseAuthError(redirectError));
+          setSyncStatus('error');
+          return;
+        }
+      }
+
+      console.error('Google sign-in failed:', error);
+      setAuthError(parseAuthError(error));
+      setSyncStatus('error');
+    } finally {
+      setIsSigningIn(false);
     }
   };
 
@@ -270,13 +285,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         loading,
+        isSigningIn,
         syncStatus,
         authError,
         setSyncStatus,
         clearAuthError,
         signInWithGoogle,
-        signInWithGoogleRedirect,
-        signInWithGooglePopup,
         logout,
         registerBeforeLogout,
       }}

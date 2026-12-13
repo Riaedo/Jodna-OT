@@ -153,14 +153,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const appIcon = settings.appIcon || MASCOT_ICON_ID;
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 text-slate-800 dark:text-white shadow-sm backdrop-blur-md transition-colors duration-200">
-      <div 
-        className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-8"
-        style={{
-          paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
-          paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
-        }}
-      >
+    <header className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 text-slate-800 dark:text-white shadow-sm backdrop-blur-md transition-colors duration-200">
+      <div className="max-w-7xl mx-auto pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:px-4 lg:px-8">
         <div className="flex items-center justify-between h-14 sm:h-16 gap-1 xs:gap-1.5 sm:gap-3 min-w-0">
           
           {/* 5: Logo & Brand (กำหนดให้แก้ไขชื่อและรูปไอคอนได้) */}

@@ -84,9 +84,7 @@ import {
   AlertTriangle,
   X,
   Lock,
-  ShieldCheck,
-  Smartphone,
-  Monitor
+  ShieldCheck
 } from 'lucide-react';
 
 const DEFAULT_DOCUMENT_TITLE = 'OT PayMaster - ระบบคำนวณโอที';
@@ -260,11 +258,10 @@ export default function App() {
   const {
     user,
     loading: authLoading,
+    isSigningIn,
     authError,
     setSyncStatus,
     signInWithGoogle,
-    signInWithGooglePopup,
-    signInWithGoogleRedirect,
     registerBeforeLogout,
   } = useAuth();
   const { formatMoney } = useMoneyVisibility();
@@ -1977,7 +1974,7 @@ export default function App() {
       
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-4 sm:bottom-6 left-4 right-4 sm:left-auto sm:right-6 z-50 max-w-[calc(100vw-2rem)] sm:max-w-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 border border-slate-700 dark:border-slate-300 animate-in slide-in-from-bottom duration-300">
+        <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6 left-4 right-4 sm:left-auto sm:right-6 z-50 max-w-[calc(100vw-2rem)] sm:max-w-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 border border-slate-700 dark:border-slate-300 animate-in slide-in-from-bottom duration-300">
           <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
           <span className="text-xs font-semibold break-words">{toastMessage}</span>
         </div>
@@ -2061,8 +2058,8 @@ export default function App() {
       <main
         className={`flex-1 min-w-0 max-w-7xl w-full mx-auto overflow-x-clip ${
           currentView === 'calendar'
-            ? 'px-1 sm:px-6 lg:px-8 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4'
-            : 'px-3 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 sm:space-y-6'
+            ? 'px-1 sm:px-6 lg:px-8 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:py-5 space-y-2.5 sm:space-y-4'
+            : 'px-3 sm:px-6 lg:px-8 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:py-6 space-y-5 sm:space-y-6'
         }`}
       >
         {authLoading ? (
@@ -2109,12 +2106,15 @@ export default function App() {
                 </div>
               )}
 
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => signInWithGoogle('auto').catch(() => {})}
-                  className="w-full flex items-center justify-center gap-2.5 px-4 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold shadow-lg shadow-indigo-600/25 transition-all active:scale-95"
-                >
+              <button
+                type="button"
+                disabled={isSigningIn}
+                onClick={() => signInWithGoogle().catch(() => {})}
+                className="w-full flex items-center justify-center gap-2.5 px-4 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold shadow-lg shadow-indigo-600/25 transition-all active:scale-95"
+              >
+                {isSigningIn ? (
+                  <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
+                ) : (
                   <svg className="w-4 h-4 shrink-0 bg-white rounded-full p-0.5" viewBox="0 0 24 24">
                     <path
                       fill="#4285F4"
@@ -2133,28 +2133,9 @@ export default function App() {
                       d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                     />
                   </svg>
-                  <span>เข้าสู่ระบบด้วย Google</span>
-                </button>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => signInWithGooglePopup().catch(() => {})}
-                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
-                  >
-                    <Monitor className="w-3.5 h-3.5 text-indigo-500" />
-                    <span>Popup (PC)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => signInWithGoogleRedirect().catch(() => {})}
-                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
-                  >
-                    <Smartphone className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Redirect (มือถือ)</span>
-                  </button>
-                </div>
-              </div>
+                )}
+                <span>{isSigningIn ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบด้วย Google'}</span>
+              </button>
             </div>
           </div>
         ) : (
