@@ -18,21 +18,79 @@ export function formatNumber(num: number, decimals = 2): string {
   }).format(num);
 }
 
+const DEFAULT_SHIFT_REFERENCE_DATE = '2026-09-28'; // Monday anchor: Mon 23 Nov - Sun 6 Dec 2026 = DAY, Mon 7 Dec - Sun 20 Dec 2026 = NIGHT
+const MS_PER_DAY = 86400000;
+const MS_PER_WEEK = 7 * MS_PER_DAY;
+
+function parseYmdToUtcMs(dateStr?: string): number | null {
+  if (!dateStr || typeof dateStr !== 'string') return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]) - 1;
+  const d = Number(match[3]);
+  const utc = Date.UTC(y, m, d);
+  const check = new Date(utc);
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return utc;
+}
+
 /**
- * Calculate 2-week Day / 2-week Night rotation.
+ * Snaps a UTC midnight timestamp back to the Monday of that ISO week (Mon=0 .. Sun=6).
  */
+function getMondayUtcMs(utcMs: number): number {
+  const day = new Date(utcMs).getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  const offsetFromMonday = (day + 6) % 7;
+  return utcMs - offsetFromMonday * MS_PER_DAY;
+}
+
+/**
+ * Calculate 2-week Day / 2-week Night rotation anchored strictly to Mondays:
+ * Monday through Sunday for 2 consecutive weeks (14 days) per shift block,
+ * switching cleanly on the following Monday across all cycle and year boundaries.
+ */
+export function getEffectiveShiftReferenceType(
+  settings: Pick<PayrollSettings, 'shiftReferenceType' | 'shiftReferencePeriod'>
+): ShiftPeriod {
+  if (settings.shiftReferenceType === 'DAY' || settings.shiftReferenceType === 'NIGHT') {
+    return settings.shiftReferenceType;
+  }
+  return settings.shiftReferencePeriod === 'NIGHT' ? 'NIGHT' : 'DAY';
+}
+
 export function calculateShiftPeriod(
   dateStr: string,
-  refDateStr = '2026-10-01',
+  refDateStr = DEFAULT_SHIFT_REFERENCE_DATE,
   refPeriod: ShiftPeriod = 'DAY',
-  shiftGroup: ShiftGroup = 'A'
+  shiftGroup: ShiftGroup = 'A',
+  useDirectReferenceType = false
 ): ShiftPeriod {
-  const targetDate = new Date(dateStr + 'T00:00:00');
-  const refDate = new Date(refDateStr + 'T00:00:00');
-  
-  const diffDays = Math.floor((targetDate.getTime() - refDate.getTime()) / (1000 * 60 * 60 * 24));
-  const diffWeeks = Math.floor(diffDays / 7);
-  const cycleWeek = ((diffWeeks % 4) + 4) % 4; // 0, 1, 2, 3
+  if (shiftGroup === 'NONE') {
+    return 'DAY';
+  }
+
+  const targetUtc = parseYmdToUtcMs(dateStr);
+  const refUtc =
+    parseYmdToUtcMs(refDateStr) ?? parseYmdToUtcMs(DEFAULT_SHIFT_REFERENCE_DATE)!;
+
+  if (targetUtc === null) {
+    if (!useDirectReferenceType && shiftGroup === 'B') {
+      return refPeriod === 'DAY' ? 'NIGHT' : 'DAY';
+    }
+    return refPeriod;
+  }
+
+  const targetMondayUtc = getMondayUtcMs(targetUtc);
+  const refMondayUtc = getMondayUtcMs(refUtc);
+
+  const diffWeeks = Math.round((targetMondayUtc - refMondayUtc) / MS_PER_WEEK);
+  const cycleWeek = ((diffWeeks % 4) + 4) % 4; // 0, 1 (14 days Mon-Sun) vs 2, 3 (14 days Mon-Sun)
 
   let period: ShiftPeriod;
   if (refPeriod === 'DAY') {
@@ -41,25 +99,68 @@ export function calculateShiftPeriod(
     period = cycleWeek < 2 ? 'NIGHT' : 'DAY';
   }
 
-  if (shiftGroup === 'B') {
+  if (!useDirectReferenceType && shiftGroup === 'B') {
     return period === 'DAY' ? 'NIGHT' : 'DAY';
   }
   return period;
 }
 
 /**
- * Check if a Saturday is an OFF Saturday for Shift A vs Shift B.
- * 1: สลับวันเสาร์หยุดระหว่าง shift a กับ shift b
+ * Resolve effective shift period ('DAY' | 'NIGHT') for a specific daily record.
+ * Priority:
+ * 1. Manual per-day `record.shiftOverride` always wins.
+ * 2. When `shiftGroup === 'NONE'`, defaults to 'DAY'.
+ * 3. When `shiftWorkEnabled`, derives from the Monday-anchored 14-day rotation
+ *    using `shiftReferenceDate` and `shiftReferenceType` (defaulting to 'DAY').
+ * 4. Otherwise falls back to `record.shiftPeriod || 'DAY'`.
+ */
+export function getEffectiveShiftPeriod(
+  record: Pick<DailyRecord, 'date' | 'shiftPeriod' | 'shiftOverride'>,
+  settings: Pick<
+    PayrollSettings,
+    | 'shiftWorkEnabled'
+    | 'shiftGroup'
+    | 'shiftReferenceDate'
+    | 'shiftReferencePeriod'
+    | 'shiftReferenceType'
+  >
+): ShiftPeriod {
+  if (record.shiftOverride === 'DAY' || record.shiftOverride === 'NIGHT') {
+    return record.shiftOverride;
+  }
+  if (settings.shiftGroup === 'NONE') {
+    return 'DAY';
+  }
+  if (settings.shiftWorkEnabled) {
+    return calculateShiftPeriod(
+      record.date,
+      settings.shiftReferenceDate,
+      getEffectiveShiftReferenceType(settings),
+      settings.shiftGroup,
+      Boolean(settings.shiftReferenceType)
+    );
+  }
+  return record.shiftPeriod || 'DAY';
+}
+
+/**
+ * Check if a Saturday is an OFF Saturday for Shift A vs Shift B vs No Shift (NONE).
+ * - NONE: every Saturday is a scheduled day off
+ * - A / B: alternating Saturdays off
  */
 export function isSaturdayOffForGroup(dateStr: string, shiftGroup: ShiftGroup = 'A'): boolean {
   const d = new Date(dateStr + 'T00:00:00');
   if (d.getDay() !== 6) return false;
 
+  if (shiftGroup === 'NONE') {
+    return true;
+  }
+
   const firstDayOfYear = new Date(d.getFullYear(), 0, 1);
   const pastDaysOfYear = (d.getTime() - firstDayOfYear.getTime()) / 86400000;
   const weekNumber = Math.ceil((pastDaysOfYear + firstDayOfYear.getDay() + 1) / 7);
 
-  // 1: สลับวันเสาร์หยุดระหว่าง Shift A และ Shift B (Shift A ได้ week คี่, Shift B ได้ week คู่)
+  // สลับวันเสาร์หยุดระหว่าง Shift A และ Shift B (Shift A ได้ week คี่, Shift B ได้ week คู่)
   if (shiftGroup === 'A') {
     return weekNumber % 2 !== 0;
   } else {
@@ -188,8 +289,8 @@ export function calculatePayroll(records: DailyRecord[], settings: PayrollSettin
       holidayCount += 1;
     } else if (r.shiftType === 'NORMAL') {
       workDaysCount += 1;
-      if (settings.shiftWorkEnabled) {
-        if (r.shiftPeriod === 'NIGHT') {
+      if ((settings.shiftWorkEnabled && settings.shiftGroup !== 'NONE') || r.shiftOverride) {
+        if (getEffectiveShiftPeriod(r, settings) === 'NIGHT') {
           nightShiftCount += 1;
         } else {
           dayShiftCount += 1;
@@ -232,7 +333,7 @@ export function calculatePayroll(records: DailyRecord[], settings: PayrollSettin
   const shiftCalc = calculateShiftAllowance(
     Number(settings.shiftAmount) || 0,
     qualifyingLeaveDaysCount,
-    settings.shiftWorkEnabled
+    settings.shiftWorkEnabled && settings.shiftGroup !== 'NONE'
   );
   const baseShiftAmount = shiftCalc.baseAmount;
   const shiftAllowanceDeduction = shiftCalc.deduction;
@@ -667,12 +768,13 @@ export function createCycleRecords(
     let shiftPeriod: ShiftPeriod = 'DAY';
     let isSatOff = false;
 
-    if (settings.shiftWorkEnabled) {
+    if (settings.shiftWorkEnabled && settings.shiftGroup !== 'NONE') {
       shiftPeriod = calculateShiftPeriod(
         dateStr,
         settings.shiftReferenceDate,
-        settings.shiftReferencePeriod,
-        settings.shiftGroup
+        getEffectiveShiftReferenceType(settings),
+        settings.shiftGroup,
+        Boolean(settings.shiftReferenceType)
       );
     }
 
@@ -694,7 +796,10 @@ export function createCycleRecords(
       note = 'วันหยุดประจำสัปดาห์';
     } else if (isSaturday && isSatOff) {
       shiftType = 'H';
-      note = `หยุดวันเสาร์ (กะ ${settings.shiftGroup})`;
+      note =
+        settings.shiftGroup === 'NONE'
+          ? 'วันหยุดประจำสัปดาห์'
+          : `หยุดวันเสาร์ (กะ ${settings.shiftGroup})`;
     }
 
     return {

@@ -7,7 +7,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { useMoneyVisibility } from '../context/MoneyVisibilityContext';
-import { round2 } from '../utils/calculator';
+import { getEffectiveShiftPeriod, round2 } from '../utils/calculator';
 
 interface TimesheetTableProps {
   records: DailyRecord[];
@@ -44,6 +44,10 @@ export const TimesheetTable: React.FC<TimesheetTableProps> = ({
       return true;
     });
   }, [records, settings.workStartDate, latestDate, hasWorkStartDate]);
+
+  const hasShiftRotation = settings.shiftWorkEnabled && settings.shiftGroup !== 'NONE';
+
+  const getDisplayShiftPeriod = (record: DailyRecord) => getEffectiveShiftPeriod(record, settings);
 
   const getShiftBadge = (record: DailyRecord) => {
     if (record.isBeforeWorkStart) {
@@ -162,15 +166,15 @@ export const TimesheetTable: React.FC<TimesheetTableProps> = ({
         </td>
 
         <td className="py-1 px-1 text-center whitespace-nowrap">
-          {settings.shiftWorkEnabled && (
+          {(hasShiftRotation || Boolean(r.shiftOverride)) && (
             <span
               className={`px-1 py-0.2 rounded text-[9px] font-bold mr-1 ${
-                r.shiftPeriod === 'NIGHT'
+                getDisplayShiftPeriod(r) === 'NIGHT'
                   ? 'bg-purple-900 text-purple-200'
                   : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
               }`}
             >
-              {r.shiftPeriod === 'NIGHT' ? '🌙' : '🌞'}
+              {getDisplayShiftPeriod(r) === 'NIGHT' ? '🌙' : '🌞'}
             </span>
           )}
           <span className={`px-1.5 py-0.2 rounded text-[9px] font-semibold border ${badge.bg}`}>
@@ -260,15 +264,15 @@ export const TimesheetTable: React.FC<TimesheetTableProps> = ({
         </td>
 
         <td className="py-1 px-1 text-center whitespace-nowrap">
-          {settings.shiftWorkEnabled && (
+          {(hasShiftRotation || Boolean(r.shiftOverride)) && (
             <span
               className={`px-1 py-0.2 rounded text-[9px] font-bold mr-1 ${
-                r.shiftPeriod === 'NIGHT'
+                getDisplayShiftPeriod(r) === 'NIGHT'
                   ? 'bg-purple-900 text-purple-200'
                   : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
               }`}
             >
-              {r.shiftPeriod === 'NIGHT' ? '🌙' : '☀️'}
+              {getDisplayShiftPeriod(r) === 'NIGHT' ? '🌙' : '☀️'}
             </span>
           )}
           <span className={`px-1.5 py-0.2 rounded text-[9px] font-semibold border ${badge.bg}`}>
@@ -493,9 +497,9 @@ export const TimesheetTable: React.FC<TimesheetTableProps> = ({
 
                       <td className="py-1.5 px-0.5 text-center whitespace-nowrap overflow-hidden">
                         <div className="inline-flex items-center justify-center gap-0.5 max-w-full">
-                          {settings.shiftWorkEnabled && (
+                          {(hasShiftRotation || Boolean(r.shiftOverride)) && (
                             <span className="text-[10px] leading-none shrink-0">
-                              {r.shiftPeriod === 'NIGHT' ? '🌙' : '☀️'}
+                              {getDisplayShiftPeriod(r) === 'NIGHT' ? '🌙' : '☀️'}
                             </span>
                           )}
                           <span
@@ -590,9 +594,9 @@ export const TimesheetTable: React.FC<TimesheetTableProps> = ({
                         <span className={`px-1 py-0.2 rounded text-[9px] font-bold ${badge.bg}`}>
                           {badge.label}
                         </span>
-                        {settings.shiftWorkEnabled && (
+                        {(hasShiftRotation || Boolean(r.shiftOverride)) && (
                           <span className="text-[9px] ml-0.5">
-                            {r.shiftPeriod === 'NIGHT' ? '🌙' : '🌞'}
+                            {getDisplayShiftPeriod(r) === 'NIGHT' ? '🌙' : '🌞'}
                           </span>
                         )}
                       </td>

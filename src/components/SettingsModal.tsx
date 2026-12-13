@@ -176,37 +176,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-center gap-2 self-start sm:self-auto">
                 <button
                   type="button"
+                  disabled={formData.shiftGroup === 'NONE'}
                   onClick={() => handleChange('shiftWorkEnabled', !formData.shiftWorkEnabled)}
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
-                    formData.shiftWorkEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+                    formData.shiftGroup === 'NONE'
+                      ? 'bg-slate-200 dark:bg-slate-800 opacity-50 cursor-not-allowed'
+                      : formData.shiftWorkEnabled
+                      ? 'bg-indigo-600 cursor-pointer'
+                      : 'bg-slate-300 dark:bg-slate-700 cursor-pointer'
                   }`}
                 >
                   <span
                     className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                      formData.shiftWorkEnabled ? 'translate-x-6' : 'translate-x-1'
+                      formData.shiftGroup !== 'NONE' && formData.shiftWorkEnabled
+                        ? 'translate-x-6'
+                        : 'translate-x-1'
                     }`}
                   />
                 </button>
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {formData.shiftWorkEnabled ? 'เข้ากะ' : 'ไม่เข้ากะ'}
+                  {formData.shiftGroup === 'NONE'
+                    ? 'ไม่มีกะ'
+                    : formData.shiftWorkEnabled
+                    ? 'เข้ากะ'
+                    : 'ไม่เข้ากะ'}
                 </span>
               </div>
             </div>
 
-            {/* 1.1: Always allow selecting Shift A / B regardless of shiftWorkEnabled! */}
+            {/* 1.1: Always allow selecting Shift A / B / NONE regardless of shiftWorkEnabled */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-indigo-100 dark:border-indigo-900/40">
-              <div>
+              <div className="sm:col-span-2">
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  เลือกสังกัดกะ (Shift Group) {formData.shiftWorkEnabled ? '' : '(เลือกได้แม้ไม่เข้ากะ)'}
+                  เลือกสังกัดกะ (Shift Group)
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => handleChange('shiftGroup', 'A')}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+                    className={`py-2 px-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer leading-tight ${
                       formData.shiftGroup === 'A'
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400/60'
                     }`}
                   >
                     กะ A (Shift A)
@@ -214,33 +225,101 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleChange('shiftGroup', 'B')}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+                    className={`py-2 px-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer leading-tight ${
                       formData.shiftGroup === 'B'
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400/60'
                     }`}
                   >
                     กะ B (Shift B)
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChange('shiftGroup', 'NONE')}
+                    className={`py-2 px-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer leading-tight ${
+                      formData.shiftGroup === 'NONE'
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400/60'
+                    }`}
+                  >
+                    ไม่มีกะ (No Shift)
+                  </button>
                 </div>
                 <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 block">
-                  * กะ A และ กะ B จะสลับหยุดเสาร์เว้นเสาร์กัน
+                  * กะ A/B สลับหยุดเสาร์เว้นเสาร์ · ไม่มีกะ หยุดเสาร์-อาทิตย์ทุกสัปดาห์
                 </span>
               </div>
 
-              {formData.shiftWorkEnabled && (
-                <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                    วันที่อ้างอิงสลับกะ (Reference Date)
-                  </label>
-                  <input
-                    type="date"
-                    value={formData.shiftReferenceDate}
-                    onChange={(e) => handleChange('shiftReferenceDate', e.target.value)}
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none"
-                  />
-                  <span className="text-[10px] text-slate-400 mt-1 block">เริ่มต้นรอบ 2 สัปดาห์ Day / Night</span>
-                </div>
+              {formData.shiftWorkEnabled && formData.shiftGroup !== 'NONE' && (
+                <>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                      วันที่อ้างอิงสลับกะ (Reference Date)
+                    </label>
+                    <input
+                      type="date"
+                      value={formData.shiftReferenceDate}
+                      onChange={(e) => handleChange('shiftReferenceDate', e.target.value)}
+                      className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-base sm:text-xs text-slate-800 dark:text-slate-200 focus:outline-none"
+                    />
+                    <span className="text-[10px] text-slate-400 mt-1 block">
+                      เริ่มต้นรอบ 2 สัปดาห์ Day / Night (นับตามวันจันทร์)
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                      กะเริ่มต้นในวันที่อ้างอิง (Reference Shift)
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(() => {
+                        const activeRefShift =
+                          formData.shiftReferenceType ?? formData.shiftReferencePeriod ?? 'DAY';
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  shiftReferenceType: 'DAY',
+                                  shiftReferencePeriod: 'DAY',
+                                }))
+                              }
+                              className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                                activeRefShift === 'DAY'
+                                  ? 'bg-amber-500/20 text-amber-700 dark:text-amber-200 border-amber-500 shadow-sm'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400/60'
+                              }`}
+                            >
+                              <span>☀️ Day</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  shiftReferenceType: 'NIGHT',
+                                  shiftReferencePeriod: 'NIGHT',
+                                }))
+                              }
+                              className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                                activeRefShift === 'NIGHT'
+                                  ? 'bg-purple-600/25 text-purple-700 dark:text-purple-200 border-purple-500 shadow-sm'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-purple-400/60'
+                              }`}
+                            >
+                              <span>🌙 Night</span>
+                            </button>
+                          </>
+                        );
+                      })()}
+                    </div>
+                    <span className="text-[10px] text-slate-400 mt-1 block">
+                      รอบ 2 สัปดาห์ที่มีวันที่อ้างอิงจะใช้กะนี้เป็นฐาน
+                    </span>
+                  </div>
+                </>
               )}
             </div>
           </div>

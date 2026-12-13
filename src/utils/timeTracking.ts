@@ -90,6 +90,7 @@ export function detectWorkWeekType(params: {
   records?: DailyRecord[];
 }): WorkWeekType {
   const { date, shiftGroup = 'A', records } = params;
+  if (shiftGroup === 'NONE') return '5-DAY';
   if (!date) return '6-DAY';
 
   const saturdayStr = getSaturdayDateOfWorkWeek(date);
@@ -158,6 +159,7 @@ export function calculateAutoOtFromClockTimes(params: {
   clockInTime?: string | null;
   clockOutTime?: string | null;
   shiftPeriod?: ShiftPeriod;
+  shiftOverride?: ShiftPeriod;
   shiftType?: ShiftType;
   shiftGroup?: ShiftGroup;
   records?: DailyRecord[];
@@ -169,6 +171,7 @@ export function calculateAutoOtFromClockTimes(params: {
     clockInTime,
     clockOutTime,
     shiftPeriod = 'DAY',
+    shiftOverride,
     shiftType = 'NORMAL',
     shiftGroup = 'A',
     records,
@@ -176,7 +179,13 @@ export function calculateAutoOtFromClockTimes(params: {
     summary,
   } = params;
 
-  const isNight = shiftPeriod === 'NIGHT';
+  const effectiveShiftPeriod: ShiftPeriod =
+    shiftOverride === 'DAY' || shiftOverride === 'NIGHT'
+      ? shiftOverride
+      : shiftGroup === 'NONE'
+      ? 'DAY'
+      : shiftPeriod;
+  const isNight = effectiveShiftPeriod === 'NIGHT';
   const workWeekType: WorkWeekType =
     explicitWorkWeek ?? detectWorkWeekType({ date, shiftGroup, records });
 

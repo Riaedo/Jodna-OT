@@ -48,6 +48,8 @@ export const SHORT_THAI_MONTHS = [
 export const DEFAULT_TAX_DEDUCTION_CONFIG: TaxDeductionConfig = {
   otherIncomeBonus: 0,
   otherIncomes: [],
+  grossIncomeFromSlipsOverride: null,
+  monthlyGrossIncomeOverrides: {},
   personalDeduction: 60000,
   hasSpouse: false,
   childCountBefore2018: 0,
@@ -141,9 +143,27 @@ export function normalizeTaxDeductionConfig(
     });
   }
 
+  const cleanedMonthlyGrossOverrides: Record<string, number> = {};
+  if (src.monthlyGrossIncomeOverrides && typeof src.monthlyGrossIncomeOverrides === 'object') {
+    Object.entries(src.monthlyGrossIncomeOverrides)
+      .slice(0, 24)
+      .forEach(([ck, val]) => {
+        const cleanKey = String(ck || '').trim();
+        const numVal = Number(val);
+        if (/^\d{4}-\d{2}$/.test(cleanKey) && Number.isFinite(numVal) && numVal >= 0) {
+          cleanedMonthlyGrossOverrides[cleanKey] = round2(numVal);
+        }
+      });
+  }
+
   return {
     otherIncomeBonus: toNonNeg(src.otherIncomeBonus),
     otherIncomes: cleanedOtherIncomes,
+    grossIncomeFromSlipsOverride:
+      src.grossIncomeFromSlipsOverride !== undefined && src.grossIncomeFromSlipsOverride !== null
+        ? toNonNeg(src.grossIncomeFromSlipsOverride)
+        : null,
+    monthlyGrossIncomeOverrides: cleanedMonthlyGrossOverrides,
     personalDeduction: 60000,
     hasSpouse: Boolean(src.hasSpouse),
     childCountBefore2018: toNonNegInt(src.childCountBefore2018, 20),
@@ -184,7 +204,10 @@ export interface TaxMonthlyCycleRow {
   baseSalary: number;
   otAmount: number;
   allowancesAmount: number; // adjusted diligence + adjusted shift + fixed allowances
-  grossIncome: number; // base + OT + adjusted shift + adjusted diligence + fixed allowances
+  grossIncome: number; // base + OT + adjusted shift + adjusted diligence + fixed allowances (app cycle)
+  slipGrossIncome: number | null; // recorded/synced or manually overridden gross income (> 0), else null
+  effectiveGrossIncome: number; // slipGrossIncome when > 0, otherwise grossIncome (app cycle)
+  grossIncomeSource: 'SLIP' | 'APP';
   socialSecurity: number;
   providentFund: number;
   taxPaid: number;
@@ -217,6 +240,12 @@ export interface AnnualTaxCalculationResult {
   year: number;
   monthlyRows: TaxMonthlyCycleRow[];
   cycleGrossIncomeTotal: number;
+  slipGrossIncomeTotal: number;
+  monthsWithSlipGrossCount: number;
+  combinedMonthlyGrossIncomeTotal: number;
+  grossIncomeSource: 'APP_CYCLES' | 'PAYSLIP_VAULT';
+  grossIncomeFromSlipsOverride: number | null;
+  primaryAnnualGrossIncome: number;
   otherIncomeBonus: number;
   otherIncomes: OtherTaxIncomeItem[];
   otherIncomesTotal: number;
@@ -342,7 +371,8 @@ export function extractYearMonthlyTaxRows(
   allCycleRecords: Record<string, DailyRecord[]>,
   cycleTaxes: Record<string, number>,
   settings: PayrollSettings,
-  salaryIncrements: SalaryIncrementRecord[] = []
+  salaryIncrements: SalaryIncrementRecord[] = [],
+  monthlyGrossIncomeMap?: Record<string, number | null>
 ): TaxMonthlyCycleRow[] {
   const hasWorkStartDate = Boolean(settings.workStartDate && settings.workStartDate.trim() !== '');
   const startCycle = hasWorkStartDate
@@ -364,7 +394,14 @@ export function extractYearMonthlyTaxRows(
     const cyclePeriodLabel = `${settings.cycleStartDay} ${SHORT_THAI_MONTHS[prevMonthIndex]} ${prevMonthYear} - ${settings.cycleEndDay} ${SHORT_THAI_MONTHS[m]} ${year}`;
     const cycleTax = round2(Math.max(0, Number(cycleTaxes[cycleKey]) || 0));
 
+    const rawSlipGross = monthlyGrossIncomeMap?.[cycleKey];
+    const slipGrossIncome =
+      typeof rawSlipGross === 'number' && Number.isFinite(rawSlipGross) && rawSlipGross > 0
+        ? round2(rawSlipGross)
+        : null;
+
     if (isBeforeWorkStart) {
+      const effectiveGrossIncome = slipGrossIncome !== null ? slipGrossIncome : 0;
       rows.push({
         cycleKey,
         year,
@@ -376,6 +413,9 @@ export function extractYearMonthlyTaxRows(
         otAmount: 0,
         allowancesAmount: 0,
         grossIncome: 0,
+        slipGrossIncome,
+        effectiveGrossIncome,
+        grossIncomeSource: slipGrossIncome !== null ? 'SLIP' : 'APP',
         socialSecurity: 0,
         providentFund: 0,
         taxPaid: cycleTax,
@@ -406,6 +446,7 @@ export function extractYearMonthlyTaxRows(
       summary.adjustedDiligenceAmount + summary.adjustedShiftAmount + summary.totalFixedAllowances
     );
     const grossIncome = round2(effectiveSalary + summary.totalOtAmount + allowancesAmount);
+    const effectiveGrossIncome = slipGrossIncome !== null ? slipGrossIncome : grossIncome;
 
     rows.push({
       cycleKey,
@@ -418,6 +459,9 @@ export function extractYearMonthlyTaxRows(
       otAmount: summary.totalOtAmount,
       allowancesAmount,
       grossIncome,
+      slipGrossIncome,
+      effectiveGrossIncome,
+      grossIncomeSource: slipGrossIncome !== null ? 'SLIP' : 'APP',
       socialSecurity: summary.socialSecurityAmount,
       providentFund: summary.providentFundAmount,
       taxPaid: cycleTax,
@@ -435,6 +479,7 @@ export function calculateAnnualTaxPlan(params: {
   cycleTaxes: Record<string, number>;
   settings: PayrollSettings;
   salaryIncrements?: SalaryIncrementRecord[];
+  paySlips?: PaySlipAttachment[];
   configOverride?: Partial<TaxDeductionConfig> | null;
 }): AnnualTaxCalculationResult {
   const {
@@ -443,23 +488,73 @@ export function calculateAnnualTaxPlan(params: {
     cycleTaxes,
     settings,
     salaryIncrements = [],
+    paySlips = [],
     configOverride,
   } = params;
 
   const savedConfig = settings.yearlyTaxDeductions?.[year];
   const cfg = normalizeTaxDeductionConfig(configOverride ?? savedConfig);
 
+  // Resolve per-month slip/overridden gross income:
+  // 1. Explicit key in monthlyGrossIncomeOverrides (> 0 uses override, 0 explicitly disables slip fallback to app cycle)
+  // 2. Otherwise use PaySlip Vault total gross income for that month if available (> 0)
+  const vaultCycleGrossMap =
+    paySlips.length > 0 ? aggregateYearPaySlipsForTaxSync(paySlips, year).cycleGrossIncomeUpdates : {};
+  const resolvedMonthlyGrossMap: Record<string, number | null> = {};
+  const overrideMap = cfg.monthlyGrossIncomeOverrides || {};
+
+  for (let m = 0; m < 12; m++) {
+    const ck = `${year}-${String(m + 1).padStart(2, '0')}`;
+    if (Object.prototype.hasOwnProperty.call(overrideMap, ck)) {
+      const overrideVal = round2(Math.max(0, Number(overrideMap[ck]) || 0));
+      resolvedMonthlyGrossMap[ck] = overrideVal > 0 ? overrideVal : null;
+    } else if (vaultCycleGrossMap[ck] && vaultCycleGrossMap[ck] > 0) {
+      resolvedMonthlyGrossMap[ck] = round2(vaultCycleGrossMap[ck]);
+    } else {
+      resolvedMonthlyGrossMap[ck] = null;
+    }
+  }
+
   const monthlyRows = extractYearMonthlyTaxRows(
     year,
     allCycleRecords,
     cycleTaxes,
     settings,
-    salaryIncrements
+    salaryIncrements,
+    resolvedMonthlyGrossMap
   );
 
   const cycleGrossIncomeTotal = round2(
     monthlyRows.reduce((sum, r) => sum + r.grossIncome, 0)
   );
+  const slipGrossIncomeTotal = round2(
+    monthlyRows.reduce((sum, r) => sum + (r.slipGrossIncome ?? 0), 0)
+  );
+  const monthsWithSlipGrossCount = monthlyRows.filter((r) => r.grossIncomeSource === 'SLIP').length;
+  const combinedMonthlyGrossIncomeTotal = round2(
+    monthlyRows.reduce((sum, r) => sum + r.effectiveGrossIncome, 0)
+  );
+
+  const hasLegacySlipGrossOverride =
+    cfg.grossIncomeFromSlipsOverride !== null &&
+    cfg.grossIncomeFromSlipsOverride !== undefined;
+  const grossIncomeFromSlipsOverride = hasLegacySlipGrossOverride
+    ? round2(Math.max(0, cfg.grossIncomeFromSlipsOverride!))
+    : null;
+
+  let grossIncomeSource: 'APP_CYCLES' | 'PAYSLIP_VAULT' = 'APP_CYCLES';
+  let primaryAnnualGrossIncome = cycleGrossIncomeTotal;
+
+  if (monthsWithSlipGrossCount > 0) {
+    // Hybrid per-month mode: uses each month's synced/recorded slip grossIncome when > 0,
+    // and falls back to the app's calculated cycle grossIncome for remaining months.
+    grossIncomeSource = 'PAYSLIP_VAULT';
+    primaryAnnualGrossIncome = combinedMonthlyGrossIncomeTotal;
+  } else if (hasLegacySlipGrossOverride) {
+    grossIncomeSource = 'PAYSLIP_VAULT';
+    primaryAnnualGrossIncome = grossIncomeFromSlipsOverride!;
+  }
+
   const otherIncomeBonus = cfg.otherIncomeBonus;
   const otherIncomes = cfg.otherIncomes || [];
   const otherIncomesTotal = round2(
@@ -472,7 +567,7 @@ export function calculateAnnualTaxPlan(params: {
     )
   );
   const totalAnnualGrossIncome = round2(
-    cycleGrossIncomeTotal + otherIncomeBonus + otherIncomesTotal
+    primaryAnnualGrossIncome + otherIncomeBonus + otherIncomesTotal
   );
 
   // Standard 50% expense deduction capped at 100,000 THB
@@ -657,6 +752,12 @@ export function calculateAnnualTaxPlan(params: {
     year,
     monthlyRows,
     cycleGrossIncomeTotal,
+    slipGrossIncomeTotal,
+    monthsWithSlipGrossCount,
+    combinedMonthlyGrossIncomeTotal,
+    grossIncomeSource,
+    grossIncomeFromSlipsOverride,
+    primaryAnnualGrossIncome,
     otherIncomeBonus,
     otherIncomes,
     otherIncomesTotal,
@@ -709,13 +810,26 @@ export function calculateAnnualTaxPlan(params: {
   };
 }
 
+export interface CycleSlipGrossBreakdown {
+  total: number;
+  regular: number;
+  bonus: number;
+  bonusCount: number;
+  hasExplicitGross: boolean;
+  usedFallback: boolean;
+}
+
 export interface PaySlipAnnualSyncSummary {
   year: number;
   rawSlipCount: number;
   regularSlipCount: number;
   bonusSlipCount: number;
+  totalDedupedSlipCount: number;
   uniqueCycleCount: number;
   cycleTaxUpdates: Record<string, number>;
+  /** Per-month gross income from REGULAR salary slips ONLY (excludes bonus slips to prevent double-counting). */
+  cycleGrossIncomeUpdates: Record<string, number>;
+  cycleSlipGrossBreakdown: Record<string, CycleSlipGrossBreakdown>;
   slipsWithTaxCount: number;
   totalTaxFromSlips: number;
   slipsWithSsoCount: number;
@@ -723,7 +837,18 @@ export interface PaySlipAnnualSyncSummary {
   ssoAnnualCap: number;
   cappedSocialSecurityFromSlips: number;
   totalBonusIncomeFromSlips: number;
+  regularGrossIncomeFromSlips: number;
+  bonusGrossIncomeFromSlips: number;
+  totalGrossIncomeFromSlips: number;
+  regularSlipsWithGrossIncomeCount: number;
+  regularSlipsUsingGrossFallbackCount: number;
+  regularSlipsMissingGrossIncomeCount: number;
+  slipsWithGrossIncomeCount: number;
+  slipsUsingGrossFallbackCount: number;
+  slipsMissingGrossIncomeCount: number;
 }
+
+export type SlipGrossIncomeSource = 'explicit' | 'fallback' | 'none';
 
 /**
  * Normalizes a slip's type, defaulting legacy slips without `slipType` to `'regular'`.
@@ -733,13 +858,23 @@ export function getNormalizedSlipType(slip: Pick<PaySlipAttachment, 'slipType'>)
 }
 
 /**
- * Extracts gross assessable income from a bonus pay slip:
- * uses `baseSalary` when > 0, otherwise falls back to `netIncome + incomeTax`.
+ * Resolves total gross assessable income (`TOTAL_INCOME`) for a single pay slip:
+ * 1. Explicit `grossIncome > 0` when recorded on the slip.
+ * 2. Safe fallback `netIncome + incomeTax + socialSecurity` for older slips without `grossIncome`.
+ * 3. For legacy bonus slips that only recorded `baseSalary` (with net/tax/sso empty), falls back to `baseSalary`.
  */
-export function getBonusSlipIncome(slip: PaySlipAttachment): number {
-  if (typeof slip.baseSalary === 'number' && Number.isFinite(slip.baseSalary) && slip.baseSalary > 0) {
-    return round2(slip.baseSalary);
+export function getSlipGrossIncomeForTax(slip: PaySlipAttachment): {
+  amount: number;
+  source: SlipGrossIncomeSource;
+} {
+  if (
+    typeof slip.grossIncome === 'number' &&
+    Number.isFinite(slip.grossIncome) &&
+    slip.grossIncome > 0
+  ) {
+    return { amount: round2(slip.grossIncome), source: 'explicit' };
   }
+
   const net =
     typeof slip.netIncome === 'number' && Number.isFinite(slip.netIncome) && slip.netIncome > 0
       ? slip.netIncome
@@ -748,7 +883,37 @@ export function getBonusSlipIncome(slip: PaySlipAttachment): number {
     typeof slip.incomeTax === 'number' && Number.isFinite(slip.incomeTax) && slip.incomeTax > 0
       ? slip.incomeTax
       : 0;
-  return round2(net + tax);
+  const sso =
+    typeof slip.socialSecurity === 'number' &&
+    Number.isFinite(slip.socialSecurity) &&
+    slip.socialSecurity > 0
+      ? slip.socialSecurity
+      : 0;
+
+  const reconstructed = round2(net + tax + sso);
+  if (reconstructed > 0) {
+    return { amount: reconstructed, source: 'fallback' };
+  }
+
+  if (
+    getNormalizedSlipType(slip) === 'bonus' &&
+    typeof slip.baseSalary === 'number' &&
+    Number.isFinite(slip.baseSalary) &&
+    slip.baseSalary > 0
+  ) {
+    return { amount: round2(slip.baseSalary), source: 'fallback' };
+  }
+
+  return { amount: 0, source: 'none' };
+}
+
+/**
+ * Extracts gross assessable income from a bonus pay slip:
+ * prefers explicit `grossIncome > 0`, otherwise falls back to `netIncome + incomeTax + socialSecurity`
+ * (or `baseSalary` if net/tax/sso are empty).
+ */
+export function getBonusSlipIncome(slip: PaySlipAttachment): number {
+  return getSlipGrossIncomeForTax(slip).amount;
 }
 
 /**
@@ -923,9 +1088,74 @@ export function aggregateYearPaySlipsForTaxSync(
     }
   }
 
-  const totalBonusIncomeFromSlips = round2(
-    allBonusSlips.reduce((sum, slip) => sum + getBonusSlipIncome(slip), 0)
-  );
+  const cycleGrossIncomeUpdates: Record<string, number> = {};
+  const cycleSlipGrossBreakdown: Record<string, CycleSlipGrossBreakdown> = {};
+  let regularGrossIncomeFromSlips = 0;
+  let bonusGrossIncomeFromSlips = 0;
+  let regularSlipsWithGrossIncomeCount = 0;
+  let regularSlipsUsingGrossFallbackCount = 0;
+  let regularSlipsMissingGrossIncomeCount = 0;
+  let slipsWithGrossIncomeCount = 0;
+  let slipsUsingGrossFallbackCount = 0;
+  let slipsMissingGrossIncomeCount = 0;
+
+  for (const ck of sortedCycles) {
+    const regularSlip = latestRegularByCycle.get(ck);
+    const cycleBonusSlips = bonusSlipsByCycle.get(ck) || [];
+
+    let monthRegularGross = 0;
+    let monthBonusGross = 0;
+    let hasExplicitGross = false;
+    let usedFallback = false;
+
+    if (regularSlip) {
+      const resolved = getSlipGrossIncomeForTax(regularSlip);
+      monthRegularGross = resolved.amount;
+      regularGrossIncomeFromSlips = round2(regularGrossIncomeFromSlips + resolved.amount);
+      if (resolved.source === 'explicit') {
+        regularSlipsWithGrossIncomeCount += 1;
+        slipsWithGrossIncomeCount += 1;
+        hasExplicitGross = true;
+      } else if (resolved.source === 'fallback') {
+        regularSlipsUsingGrossFallbackCount += 1;
+        slipsUsingGrossFallbackCount += 1;
+        usedFallback = true;
+      } else {
+        regularSlipsMissingGrossIncomeCount += 1;
+        slipsMissingGrossIncomeCount += 1;
+      }
+    }
+
+    for (const bonusSlip of cycleBonusSlips) {
+      const resolved = getSlipGrossIncomeForTax(bonusSlip);
+      monthBonusGross = round2(monthBonusGross + resolved.amount);
+      bonusGrossIncomeFromSlips = round2(bonusGrossIncomeFromSlips + resolved.amount);
+      if (resolved.source === 'explicit') {
+        slipsWithGrossIncomeCount += 1;
+      } else if (resolved.source === 'fallback') {
+        slipsUsingGrossFallbackCount += 1;
+      } else {
+        slipsMissingGrossIncomeCount += 1;
+      }
+    }
+
+    // Strictly map REGULAR salary slip gross income per month (bonus slips are pulled into the Bonus section)
+    if (monthRegularGross > 0) {
+      cycleGrossIncomeUpdates[ck] = monthRegularGross;
+    }
+    const monthTotalGross = round2(monthRegularGross + monthBonusGross);
+    cycleSlipGrossBreakdown[ck] = {
+      total: monthTotalGross,
+      regular: monthRegularGross,
+      bonus: monthBonusGross,
+      bonusCount: cycleBonusSlips.length,
+      hasExplicitGross,
+      usedFallback,
+    };
+  }
+
+  const totalGrossIncomeFromSlips = round2(regularGrossIncomeFromSlips + bonusGrossIncomeFromSlips);
+  const totalBonusIncomeFromSlips = bonusGrossIncomeFromSlips;
   const ssoAnnualCap = getAnnualSocialSecurityCap(year);
 
   return {
@@ -933,8 +1163,11 @@ export function aggregateYearPaySlipsForTaxSync(
     rawSlipCount: matching.length,
     regularSlipCount: latestRegularByCycle.size,
     bonusSlipCount: allBonusSlips.length,
+    totalDedupedSlipCount: latestRegularByCycle.size + allBonusSlips.length,
     uniqueCycleCount: allCycleKeys.size,
     cycleTaxUpdates,
+    cycleGrossIncomeUpdates,
+    cycleSlipGrossBreakdown,
     slipsWithTaxCount,
     totalTaxFromSlips,
     slipsWithSsoCount,
@@ -942,6 +1175,15 @@ export function aggregateYearPaySlipsForTaxSync(
     ssoAnnualCap,
     cappedSocialSecurityFromSlips: round2(Math.min(totalSocialSecurityFromSlips, ssoAnnualCap)),
     totalBonusIncomeFromSlips,
+    regularGrossIncomeFromSlips,
+    bonusGrossIncomeFromSlips,
+    totalGrossIncomeFromSlips,
+    regularSlipsWithGrossIncomeCount,
+    regularSlipsUsingGrossFallbackCount,
+    regularSlipsMissingGrossIncomeCount,
+    slipsWithGrossIncomeCount,
+    slipsUsingGrossFallbackCount,
+    slipsMissingGrossIncomeCount,
   };
 }
 

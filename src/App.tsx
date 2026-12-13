@@ -3,6 +3,8 @@ import { DailyRecord, Holiday, PaySlipAttachment, PayrollSettings, AppView, Sala
 import { 
   calculatePayroll, 
   createCycleRecords, 
+  getEffectiveShiftPeriod,
+  isSaturdayOffForGroup,
   isValidDateString, 
   getEffectiveSalaryForCycle,
   getCycleForDate,
@@ -1382,6 +1384,8 @@ export default function App() {
           ot2_0: old.ot2_0,
           ot3_0: old.ot3_0,
           shiftType: old.shiftType !== 'NORMAL' ? old.shiftType : r.shiftType,
+          shiftPeriod: old.shiftOverride ?? r.shiftPeriod,
+          ...(old.shiftOverride ? { shiftOverride: old.shiftOverride } : {}),
           note: old.note || r.note,
           ...(old.clockInTime ? { clockInTime: old.clockInTime } : {}),
           ...(old.clockOutTime ? { clockOutTime: old.clockOutTime } : {}),
@@ -1400,6 +1404,8 @@ export default function App() {
     setAllCycleRecords(nextCycles);
 
     const currentTax = cycleTaxes[cycleKey] ?? 0;
+    const shiftPatternLabel =
+      settings.shiftGroup === 'NONE' ? 'ทำงาน (ไม่มีกะ)' : `กะ ${settings.shiftGroup}`;
 
     if (user && isCloudLoaded) {
       const sessionUid = user.uid;
@@ -1413,7 +1419,7 @@ export default function App() {
           taxPaid: currentTax,
         });
         setSyncStatus('offline');
-        showToast(`จัดตารางกะ ${settings.shiftGroup} แบบออฟไลน์แล้ว`);
+        showToast(`จัดตาราง${shiftPatternLabel}แบบออฟไลน์แล้ว`);
         return;
       }
 
@@ -1424,7 +1430,7 @@ export default function App() {
         clearPendingSyncForCycle(sessionUid, cycleKey, writeStartMs);
         if (authSessionSeqRef.current === sessionSeq && auth.currentUser?.uid === sessionUid) {
           setSyncStatus('synced');
-          showToast(`จัดตารางกะ ${settings.shiftGroup} สำเร็จ (บันทึกบนคลาวด์แล้ว)`);
+          showToast(`จัดตาราง${shiftPatternLabel} สำเร็จ (บันทึกบนคลาวด์แล้ว)`);
         }
       } catch (e) {
         console.error('Failed to save shift pattern to cloud:', e);
@@ -1438,14 +1444,14 @@ export default function App() {
             taxPaid: cycleTaxes[cycleKey],
           });
           setSyncStatus('offline');
-          showToast(`จัดตารางกะ ${settings.shiftGroup} แบบออฟไลน์แล้ว`);
+          showToast(`จัดตาราง${shiftPatternLabel}แบบออฟไลน์แล้ว`);
         } else {
           setSyncStatus('error');
           showToast('เกิดข้อผิดพลาดในการบันทึกตารางกะบนคลาวด์');
         }
       }
     } else {
-      showToast(`จัดตารางกะ ${settings.shiftGroup} สำเร็จ`);
+      showToast(`จัดตาราง${shiftPatternLabel} สำเร็จ`);
     }
   };
 
@@ -2297,18 +2303,73 @@ export default function App() {
           onClose={() => setIsSettingsModalOpen(false)}
           settings={settings}
           onSaveSettings={async (newSettings: PayrollSettings) => {
+            const prevShiftGroup = settings.shiftGroup;
+            const shiftConfigChanged =
+              newSettings.shiftGroup !== settings.shiftGroup ||
+              newSettings.shiftWorkEnabled !== settings.shiftWorkEnabled ||
+              newSettings.shiftReferenceDate !== settings.shiftReferenceDate ||
+              newSettings.shiftReferencePeriod !== settings.shiftReferencePeriod ||
+              newSettings.shiftReferenceType !== settings.shiftReferenceType;
+
             skipNextSettingsSyncRef.current = true;
             setSettings(newSettings);
             let nextCycles = allCycleRecords;
-            if (newSettings.workStartDate) {
+            if (newSettings.workStartDate || shiftConfigChanged) {
               const updatedCycles: Record<string, DailyRecord[]> = {};
               Object.entries(allCycleRecords).forEach(([key, recs]) => {
                 updatedCycles[key] = recs.map((r) => {
                   const isBefore = Boolean(newSettings.workStartDate && r.date < newSettings.workStartDate);
+                  let nextShiftType = r.shiftType;
+                  let nextShiftPeriod = r.shiftPeriod;
+                  let nextIsSatOff = r.isSaturdayOff;
+                  let nextNote =
+                    isBefore && (!r.note || r.note === 'ก่อนวันเริ่มทำงาน')
+                      ? 'ก่อนวันเริ่มทำงาน'
+                      : r.note;
+
+                  if (shiftConfigChanged) {
+                    nextShiftPeriod = getEffectiveShiftPeriod(r, newSettings);
+
+                    const d = new Date(r.date + 'T00:00:00');
+                    const isSat = d.getDay() === 6;
+                    const isLeave =
+                      r.shiftType === 'E' || r.shiftType === 'D' || r.shiftType === 'J';
+
+                    if (!isBefore && isSat && !isLeave && !r.holidayName) {
+                      const satOff = isSaturdayOffForGroup(r.date, newSettings.shiftGroup);
+                      nextIsSatOff = satOff;
+                      if (satOff) {
+                        nextShiftType = 'H';
+                        if (
+                          !nextNote ||
+                          nextNote.startsWith('หยุดวันเสาร์') ||
+                          nextNote === 'วันหยุดประจำสัปดาห์'
+                        ) {
+                          nextNote =
+                            newSettings.shiftGroup === 'NONE'
+                              ? 'วันหยุดประจำสัปดาห์'
+                              : `หยุดวันเสาร์ (กะ ${newSettings.shiftGroup})`;
+                        }
+                      } else if (
+                        r.isSaturdayOff ||
+                        r.note?.startsWith('หยุดวันเสาร์') ||
+                        (prevShiftGroup === 'NONE' &&
+                          r.shiftType === 'H' &&
+                          r.note === 'วันหยุดประจำสัปดาห์')
+                      ) {
+                        nextShiftType = 'NORMAL';
+                        nextNote = '';
+                      }
+                    }
+                  }
+
                   return {
                     ...r,
                     isBeforeWorkStart: isBefore,
-                    note: isBefore && (!r.note || r.note === 'ก่อนวันเริ่มทำงาน') ? 'ก่อนวันเริ่มทำงาน' : r.note,
+                    shiftType: nextShiftType,
+                    shiftPeriod: nextShiftPeriod,
+                    isSaturdayOff: nextIsSatOff,
+                    note: nextNote,
                   };
                 });
               });
@@ -2326,6 +2387,13 @@ export default function App() {
 
               if (typeof navigator !== 'undefined' && navigator.onLine === false) {
                 enqueuePendingSync(sessionUid, 'SAVE_SETTINGS', { settings: newSettings });
+                if (shiftConfigChanged && nextCycles[cycleKey]) {
+                  enqueuePendingSync(sessionUid, 'SAVE_CYCLE', {
+                    cycleKey,
+                    records: nextCycles[cycleKey],
+                    taxPaid: cycleTaxes[cycleKey] ?? 0,
+                  });
+                }
                 setSyncStatus('offline');
                 showToast('บันทึกการตั้งค่าแบบออฟไลน์แล้ว (รอซิงค์เมื่อออนไลน์)');
                 return;
@@ -2334,6 +2402,14 @@ export default function App() {
               setSyncStatus('saving');
               try {
                 await saveUserSettings(sessionUid, newSettings);
+                if (shiftConfigChanged && nextCycles[cycleKey]) {
+                  await saveUserCycle(
+                    sessionUid,
+                    cycleKey,
+                    nextCycles[cycleKey],
+                    cycleTaxes[cycleKey] ?? 0
+                  );
+                }
                 if (authSessionSeqRef.current === sessionSeq && auth.currentUser?.uid === sessionUid) {
                   setSyncStatus('synced');
                   showToast('บันทึกการตั้งค่าเรียบร้อยแล้ว (บันทึกบนคลาวด์แล้ว)');

@@ -337,9 +337,23 @@ export async function saveUserSettings(userId: string, settings: PayrollSettings
       cycleStartDay: Number(settings.cycleStartDay) || 20,
       cycleEndDay: Number(settings.cycleEndDay) || 19,
       shiftWorkEnabled: Boolean(settings.shiftWorkEnabled),
-      shiftGroup: settings.shiftGroup || 'A',
+      shiftGroup:
+        settings.shiftGroup === 'B' || settings.shiftGroup === 'NONE'
+          ? settings.shiftGroup
+          : 'A',
       shiftReferenceDate: settings.shiftReferenceDate || '',
-      shiftReferencePeriod: settings.shiftReferencePeriod || 'DAY',
+      shiftReferencePeriod:
+        settings.shiftReferenceType === 'NIGHT' || settings.shiftReferenceType === 'DAY'
+          ? settings.shiftReferenceType
+          : settings.shiftReferencePeriod === 'NIGHT'
+          ? 'NIGHT'
+          : 'DAY',
+      shiftReferenceType:
+        settings.shiftReferenceType === 'NIGHT' || settings.shiftReferenceType === 'DAY'
+          ? settings.shiftReferenceType
+          : settings.shiftReferencePeriod === 'NIGHT'
+          ? 'NIGHT'
+          : 'DAY',
       leaveYearStartMonth: Number(settings.leaveYearStartMonth) || 1,
       leaveYearStartDay: Number(settings.leaveYearStartDay) || 1,
       leaveSickQuota: Number(settings.leaveSickQuota) || 30,
@@ -385,8 +399,30 @@ export async function saveUserSettings(userId: string, settings: PayrollSettings
               return entry;
             })
           : [];
+        const rawSlipGrossOverride = cfg.grossIncomeFromSlipsOverride;
+        const cleanSlipGrossOverride =
+          rawSlipGrossOverride !== undefined &&
+          rawSlipGrossOverride !== null &&
+          Number.isFinite(Number(rawSlipGrossOverride)) &&
+          Number(rawSlipGrossOverride) >= 0
+            ? Math.round(Number(rawSlipGrossOverride) * 100) / 100
+            : null;
+        const cleanMonthlyGrossOverrides: Record<string, number> = {};
+        if (cfg.monthlyGrossIncomeOverrides && typeof cfg.monthlyGrossIncomeOverrides === 'object') {
+          Object.entries(cfg.monthlyGrossIncomeOverrides)
+            .slice(0, 24)
+            .forEach(([ck, val]) => {
+              const cleanKey = String(ck || '').trim();
+              const numVal = Number(val);
+              if (/^\d{4}-\d{2}$/.test(cleanKey) && Number.isFinite(numVal) && numVal >= 0) {
+                cleanMonthlyGrossOverrides[cleanKey] = Math.round(numVal * 100) / 100;
+              }
+            });
+        }
         sanitizedTaxMap[Number(yrKey)] = {
           ...cfg,
+          grossIncomeFromSlipsOverride: cleanSlipGrossOverride,
+          monthlyGrossIncomeOverrides: cleanMonthlyGrossOverrides,
           otherIncomes: cleanOtherIncomes,
           disabledCareCount: Number(cfg.disabledCareCount) || 0,
           prenatalAndChildbirthExpense: Number(cfg.prenatalAndChildbirthExpense) || 0,
@@ -452,6 +488,9 @@ export async function saveUserCycle(
         mealAllowance: Number(r.mealAllowance) || 0,
         shiftAllowanceDay: Number(r.shiftAllowanceDay) || 0,
       };
+      if (r.shiftOverride === 'DAY' || r.shiftOverride === 'NIGHT') {
+        entry.shiftOverride = r.shiftOverride;
+      }
       if (typeof r.clockInTime === 'string' && hhmmPattern.test(r.clockInTime.trim())) {
         entry.clockInTime = r.clockInTime.trim();
       }
@@ -729,6 +768,9 @@ export async function saveUserPaySlip(userId: string, slip: PaySlipAttachment): 
     }
     if (typeof slip.baseSalary === 'number' && Number.isFinite(slip.baseSalary) && slip.baseSalary >= 0) {
       cleanPayload.baseSalary = Math.round(slip.baseSalary * 100) / 100;
+    }
+    if (typeof slip.grossIncome === 'number' && Number.isFinite(slip.grossIncome) && slip.grossIncome >= 0) {
+      cleanPayload.grossIncome = Math.round(slip.grossIncome * 100) / 100;
     }
     if (typeof slip.netIncome === 'number' && Number.isFinite(slip.netIncome) && slip.netIncome >= 0) {
       cleanPayload.netIncome = Math.round(slip.netIncome * 100) / 100;

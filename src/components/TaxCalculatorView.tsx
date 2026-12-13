@@ -283,14 +283,17 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
     }
   };
 
-  // Inline withholding tax editor & PaySlip Vault sync state
+  // Inline withholding tax & monthly slip gross income editors + PaySlip Vault sync state
   const [editingTaxCycleKey, setEditingTaxCycleKey] = useState<string | null>(null);
   const [editingTaxValue, setEditingTaxValue] = useState<string>('');
+  const [editingGrossCycleKey, setEditingGrossCycleKey] = useState<string | null>(null);
+  const [editingGrossValue, setEditingGrossValue] = useState<string>('');
   const [isSyncingFromSlips, setIsSyncingFromSlips] = useState(false);
 
   useEffect(() => {
     if (isMoneyHidden) {
       setEditingTaxCycleKey(null);
+      setEditingGrossCycleKey(null);
     }
   }, [isMoneyHidden]);
 
@@ -302,7 +305,13 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
     setEditingTaxCycleKey(null);
   };
 
-  // Live tax calculation using draftConfig
+  // Aggregate PaySlip Vault data for selectedYear
+  const yearSlipSync = useMemo(
+    () => aggregateYearPaySlipsForTaxSync(paySlips, selectedYear),
+    [paySlips, selectedYear]
+  );
+
+  // Live tax calculation using draftConfig + PaySlip Vault monthly gross income
   const taxPlan = useMemo(
     () =>
       calculateAnnualTaxPlan({
@@ -311,16 +320,37 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
         cycleTaxes,
         settings,
         salaryIncrements,
+        paySlips,
         configOverride: draftConfig,
       }),
-    [selectedYear, allCycleRecords, cycleTaxes, settings, salaryIncrements, draftConfig]
+    [selectedYear, allCycleRecords, cycleTaxes, settings, salaryIncrements, paySlips, draftConfig]
   );
 
-  // Aggregate PaySlip Vault data for selectedYear
-  const yearSlipSync = useMemo(
-    () => aggregateYearPaySlipsForTaxSync(paySlips, selectedYear),
-    [paySlips, selectedYear]
-  );
+  const handleCommitCycleGross = (cycleKey: string) => {
+    const rawTrimmed = editingGrossValue.trim();
+    const val = rawTrimmed === '' ? 0 : Math.max(0, round2(Number(rawTrimmed) || 0));
+    const nextOverrides: Record<string, number> = {
+      ...(draftConfig.monthlyGrossIncomeOverrides || {}),
+    };
+    const hasVaultGrossForMonth =
+      typeof yearSlipSync.cycleGrossIncomeUpdates[cycleKey] === 'number' &&
+      yearSlipSync.cycleGrossIncomeUpdates[cycleKey] > 0;
+
+    if (val > 0) {
+      nextOverrides[cycleKey] = val;
+    } else if (hasVaultGrossForMonth) {
+      // Explicitly mark 0 so this month falls back to app cycle calculation instead of vault value
+      nextOverrides[cycleKey] = 0;
+    } else {
+      delete nextOverrides[cycleKey];
+    }
+
+    updateDraft({
+      grossIncomeFromSlipsOverride: null,
+      monthlyGrossIncomeOverrides: nextOverrides,
+    });
+    setEditingGrossCycleKey(null);
+  };
 
   const taxOutOfSyncCount = useMemo(() => {
     return Object.entries(yearSlipSync.cycleTaxUpdates).filter(([ck, slipTax]) => {
@@ -329,24 +359,169 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
     }).length;
   }, [yearSlipSync.cycleTaxUpdates, cycleTaxes]);
 
+  const grossMonthsFromVaultCount = Object.keys(yearSlipSync.cycleGrossIncomeUpdates).length;
+  const hasRegularSlipGrossData = yearSlipSync.regularGrossIncomeFromSlips > 0;
+  const hasBonusSlipData =
+    yearSlipSync.bonusSlipCount > 0 && yearSlipSync.totalBonusIncomeFromSlips > 0;
+  const isUsingSlipGross = taxPlan.grossIncomeSource === 'PAYSLIP_VAULT';
+
+  // Helper to strip legacy combined (regular + bonus) monthly overrides so bonus is never double-counted
+  const stripLegacyBonusFromMonthlyOverrides = (
+    overrides: Record<string, number> | undefined
+  ): { cleaned: Record<string, number>; changed: boolean } => {
+    const cleaned: Record<string, number> = { ...(overrides || {}) };
+    let changed = false;
+    Object.entries(yearSlipSync.cycleSlipGrossBreakdown).forEach(([ck, breakdown]) => {
+      if (breakdown.bonus <= 0) return;
+      const existing = cleaned[ck];
+      if (typeof existing !== 'number') return;
+      const legacyCombined = round2(breakdown.regular + breakdown.bonus);
+      if (Math.abs(round2(existing - legacyCombined)) < 0.01) {
+        if (breakdown.regular > 0) {
+          cleaned[ck] = breakdown.regular;
+        } else {
+          delete cleaned[ck];
+        }
+        changed = true;
+      }
+    });
+    return { cleaned, changed };
+  };
+
+  // Auto-fill Bonus card from bonus slips on load (once per year/total),
+  // clean legacy combined (regular + bonus) monthly overrides, and restore regular slips if previously disabled-all-0
+  const autoSyncedBonusKeyRef = useRef<string>('');
+  useEffect(() => {
+    if ((!hasBonusSlipData && !hasRegularSlipGrossData) || hasUnsavedChanges) return;
+    const syncKey = `${selectedYear}:${yearSlipSync.regularGrossIncomeFromSlips}:${yearSlipSync.totalBonusIncomeFromSlips}`;
+    if (autoSyncedBonusKeyRef.current === syncKey) return;
+
+    const { cleaned: cleanedMonthly, changed: hadLegacyCombinedMonthly } =
+      stripLegacyBonusFromMonthlyOverrides(savedYearConfig.monthlyGrossIncomeOverrides);
+
+    // Check if user previously disabled all regular slip months via the removed "12 cycles" toggle
+    const regularKeys = Object.keys(yearSlipSync.cycleGrossIncomeUpdates);
+    const allRegularDisabled =
+      hasRegularSlipGrossData &&
+      regularKeys.length > 0 &&
+      regularKeys.every(
+        (ck) =>
+          Object.prototype.hasOwnProperty.call(cleanedMonthly, ck) &&
+          Number(cleanedMonthly[ck]) === 0
+      );
+
+    const restoredMonthly: Record<string, number> = { ...cleanedMonthly };
+    if (allRegularDisabled) {
+      regularKeys.forEach((ck) => {
+        delete restoredMonthly[ck];
+      });
+    }
+
+    const shouldAutoFillBonus =
+      hasBonusSlipData && round2(savedYearConfig.otherIncomeBonus || 0) === 0;
+
+    if (!shouldAutoFillBonus && !hadLegacyCombinedMonthly && !allRegularDisabled) {
+      autoSyncedBonusKeyRef.current = syncKey;
+      return;
+    }
+
+    autoSyncedBonusKeyRef.current = syncKey;
+    const nextCfg: TaxDeductionConfig = {
+      ...savedYearConfig,
+      ...(shouldAutoFillBonus ? { otherIncomeBonus: yearSlipSync.totalBonusIncomeFromSlips } : {}),
+      ...(hadLegacyCombinedMonthly || allRegularDisabled
+        ? {
+            grossIncomeFromSlipsOverride: null,
+            monthlyGrossIncomeOverrides: restoredMonthly,
+          }
+        : {}),
+    };
+    setDraftConfig(nextCfg);
+    setHasUnsavedChanges(false);
+    if (onUpdateYearlyTaxDeductions) {
+      void Promise.resolve(onUpdateYearlyTaxDeductions(selectedYear, nextCfg, true));
+    }
+  }, [
+    hasRegularSlipGrossData,
+    hasBonusSlipData,
+    hasUnsavedChanges,
+    selectedYear,
+    yearSlipSync.regularGrossIncomeFromSlips,
+    yearSlipSync.totalBonusIncomeFromSlips,
+    yearSlipSync.cycleGrossIncomeUpdates,
+    yearSlipSync.cycleSlipGrossBreakdown,
+    savedYearConfig,
+    onUpdateYearlyTaxDeductions,
+  ]);
+
+  const grossOutOfSyncCount = useMemo(() => {
+    const rowByCycle = new Map(taxPlan.monthlyRows.map((r) => [r.cycleKey, r]));
+    let diffCount = Object.entries(yearSlipSync.cycleGrossIncomeUpdates).filter(([ck, slipGross]) => {
+      const currentSlipGross = rowByCycle.get(ck)?.slipGrossIncome ?? 0;
+      return Math.abs(round2(slipGross - currentSlipGross)) >= 0.01;
+    }).length;
+
+    // Also flag months where only a bonus slip exists (no regular slip) but a stale override still holds the bonus amount
+    Object.entries(yearSlipSync.cycleSlipGrossBreakdown).forEach(([ck, breakdown]) => {
+      if (breakdown.regular === 0 && breakdown.bonus > 0) {
+        const currentSlipGross = rowByCycle.get(ck)?.slipGrossIncome ?? 0;
+        if (Math.abs(round2(currentSlipGross - breakdown.bonus)) < 0.01) {
+          diffCount += 1;
+        }
+      }
+    });
+    return diffCount;
+  }, [
+    yearSlipSync.cycleGrossIncomeUpdates,
+    yearSlipSync.cycleSlipGrossBreakdown,
+    taxPlan.monthlyRows,
+  ]);
+
+  const grossDiffersFromSlips =
+    hasRegularSlipGrossData &&
+    (grossOutOfSyncCount > 0 ||
+      !isUsingSlipGross ||
+      (draftConfig.grossIncomeFromSlipsOverride !== null &&
+        draftConfig.grossIncomeFromSlipsOverride !== undefined));
+
   const ssoDiffersFromSlips =
     yearSlipSync.slipsWithSsoCount > 0 &&
     Math.abs(round2(taxPlan.effectiveSocialSecurity - yearSlipSync.cappedSocialSecurityFromSlips)) >= 0.01;
 
   const bonusDiffersFromSlips =
-    yearSlipSync.bonusSlipCount > 0 &&
+    hasBonusSlipData &&
     Math.abs(round2((draftConfig.otherIncomeBonus || 0) - yearSlipSync.totalBonusIncomeFromSlips)) >= 0.01;
 
   const hasAnySlipSyncData =
+    hasRegularSlipGrossData ||
     yearSlipSync.slipsWithTaxCount > 0 ||
     yearSlipSync.slipsWithSsoCount > 0 ||
-    yearSlipSync.bonusSlipCount > 0;
+    hasBonusSlipData;
 
   const isAllSyncedWithSlips =
     hasAnySlipSyncData &&
     taxOutOfSyncCount === 0 &&
     !ssoDiffersFromSlips &&
+    !grossDiffersFromSlips &&
     !bonusDiffersFromSlips;
+
+  const handleApplySlipGrossIncome = () => {
+    if (!hasRegularSlipGrossData) return;
+    const { cleaned } = stripLegacyBonusFromMonthlyOverrides(
+      draftConfig.monthlyGrossIncomeOverrides
+    );
+    const nextOverrides: Record<string, number> = {
+      ...cleaned,
+      ...yearSlipSync.cycleGrossIncomeUpdates,
+    };
+    const shouldAutoFillBonus =
+      hasBonusSlipData && round2(draftConfig.otherIncomeBonus || 0) === 0;
+    updateDraft({
+      grossIncomeFromSlipsOverride: null,
+      monthlyGrossIncomeOverrides: nextOverrides,
+      ...(shouldAutoFillBonus ? { otherIncomeBonus: yearSlipSync.totalBonusIncomeFromSlips } : {}),
+    });
+  };
 
   const handleSyncFromPaySlipVault = async () => {
     if (isSyncingFromSlips) return;
@@ -355,7 +530,7 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
         onNotify(
           yearSlipSync.rawSlipCount === 0
             ? `ไม่พบสลิปเงินเดือนในปี ${selectedYear} ในคลังสลิป`
-            : `พบสลิปปี ${selectedYear} (${yearSlipSync.rawSlipCount} ใบ) แต่ยังไม่มีข้อมูลยอดภาษี ประกันสังคม หรือโบนัสที่บันทึกไว้`
+            : `พบสลิปปี ${selectedYear} (${yearSlipSync.rawSlipCount} ใบ) แต่ยังไม่มีข้อมูลรายรับรวม ยอดภาษี ประกันสังคม หรือโบนัสที่บันทึกไว้`
         );
       }
       return;
@@ -374,14 +549,27 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
         }
       }
 
-      if (yearSlipSync.slipsWithSsoCount > 0 || yearSlipSync.bonusSlipCount > 0) {
+      if (hasRegularSlipGrossData || yearSlipSync.slipsWithSsoCount > 0 || hasBonusSlipData) {
+        const { cleaned } = stripLegacyBonusFromMonthlyOverrides(
+          draftConfig.monthlyGrossIncomeOverrides
+        );
+        const mergedMonthlyGross: Record<string, number> = {
+          ...cleaned,
+          ...yearSlipSync.cycleGrossIncomeUpdates,
+        };
         const nextCfg: TaxDeductionConfig = {
           ...draftConfig,
+          ...(hasRegularSlipGrossData
+            ? {
+                grossIncomeFromSlipsOverride: null,
+                monthlyGrossIncomeOverrides: mergedMonthlyGross,
+              }
+            : {}),
+          ...(hasBonusSlipData
+            ? { otherIncomeBonus: yearSlipSync.totalBonusIncomeFromSlips }
+            : {}),
           ...(yearSlipSync.slipsWithSsoCount > 0
             ? { socialSecurityOverride: yearSlipSync.cappedSocialSecurityFromSlips }
-            : {}),
-          ...(yearSlipSync.bonusSlipCount > 0
-            ? { otherIncomeBonus: yearSlipSync.totalBonusIncomeFromSlips }
             : {}),
         };
         setDraftConfig(nextCfg);
@@ -393,6 +581,20 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
 
       if (onNotify) {
         const parts: string[] = [];
+        if (hasRegularSlipGrossData) {
+          const fallbackSuffix =
+            yearSlipSync.regularSlipsUsingGrossFallbackCount > 0
+              ? ` · คำนวณแทน ${yearSlipSync.regularSlipsUsingGrossFallbackCount} ใบ`
+              : '';
+          parts.push(
+            `รายรับรวมเงินเดือน ${grossMonthsFromVaultCount} เดือน (${formatMoney(yearSlipSync.regularGrossIncomeFromSlips)}${fallbackSuffix})`
+          );
+        }
+        if (hasBonusSlipData) {
+          parts.push(
+            `โบนัส ${yearSlipSync.bonusSlipCount} ใบ (${formatMoney(yearSlipSync.totalBonusIncomeFromSlips)})`
+          );
+        }
         if (yearSlipSync.slipsWithTaxCount > 0) {
           parts.push(
             `ภาษีหัก ณ ที่จ่าย ${yearSlipSync.slipsWithTaxCount} เดือน (${formatMoney(yearSlipSync.totalTaxFromSlips)})`
@@ -401,11 +603,6 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
         if (yearSlipSync.slipsWithSsoCount > 0) {
           parts.push(
             `ประกันสังคมสะสม ${yearSlipSync.slipsWithSsoCount} เดือน (${formatMoney(yearSlipSync.cappedSocialSecurityFromSlips)})`
-          );
-        }
-        if (yearSlipSync.bonusSlipCount > 0) {
-          parts.push(
-            `โบนัสจากสลิป ${yearSlipSync.bonusSlipCount} ใบ (${formatMoney(yearSlipSync.totalBonusIncomeFromSlips)})`
           );
         }
         onNotify(`ซิงค์ข้อมูลจากคลังสลิปปี ${selectedYear} สำเร็จ: ${parts.join(' · ')}`);
@@ -434,26 +631,17 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
 
   return (
     <div className="space-y-5 sm:space-y-6 min-w-0 max-w-full">
-      {/* 1. Header & Tax Year Selector */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span>Tax &amp; Deductions Planner</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">ปีภาษี ค.ศ. {selectedYear}</span>
-            {hasUnsavedChanges && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="text-amber-600 dark:text-amber-400 font-medium">กำลังบันทึก...</span>
-              </>
-            )}
-          </div>
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight mt-1">
+      {/* 1. Compact Header & Tax Year Selector */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-tight">
             ระบบคำนวณและวางแผนภาษีประจำปี
           </h2>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
-            ดึงข้อมูลรายได้ 12 รอบบิล ประกันสังคม กองทุนสำรองเลี้ยงชีพ และภาษีหัก ณ ที่จ่ายอัตโนมัติ พร้อมคำนวณขั้นบันไดและยอดขอคืนหรือจ่ายเพิ่มปลายปี
-          </p>
+          {hasUnsavedChanges && (
+            <span className="text-xs text-amber-600 dark:text-amber-400 font-medium whitespace-nowrap">
+              กำลังบันทึก...
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -469,9 +657,10 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
               value={selectedYear}
               onChange={(e) => {
                 setEditingTaxCycleKey(null);
+                setEditingGrossCycleKey(null);
                 setSelectedYear(Number(e.target.value));
               }}
-              className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-bold text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500"
             >
               {availableYears.map((y) => (
                 <option key={y} value={y}>
@@ -485,7 +674,7 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
             type="button"
             disabled={isSyncingFromSlips}
             onClick={handleSyncFromPaySlipVault}
-            title="ดึงยอดภาษีหัก ณ ที่จ่าย (INCOME_TAX), ประกันสังคม (INSU_DEDU) และรายได้โบนัสจากคลังสลิปของปีนี้มาอัปเดตอัตโนมัติ"
+            title="ดึงยอดรายรับรวม (TOTAL_INCOME), ภาษีหัก ณ ที่จ่าย (INCOME_TAX) และประกันสังคม (INSU_DEDU) จากคลังสลิปทั้งปีมาคำนวณอัตโนมัติ"
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
               isAllSyncedWithSlips
                 ? 'border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
@@ -615,15 +804,27 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
       {/* 3. 4-Column Tax Calculation Pipeline KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="min-w-0 overflow-hidden bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            1. เงินได้พึงประเมินทั้งปี
+          <div className="flex items-center justify-between gap-1">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+              1. เงินได้พึงประเมินทั้งปี
+            </div>
+            {isUsingSlipGross && (
+              <span className="text-[10px] font-semibold text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200 dark:border-cyan-800 px-1.5 py-0.5 rounded shrink-0">
+                คลังสลิป
+              </span>
+            )}
           </div>
           <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1 truncate">
             {formatMoney(taxPlan.totalAnnualGrossIncome)}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums truncate">
-            12 รอบบิล {formatMoney(taxPlan.cycleGrossIncomeTotal)} + โบนัส/อื่นๆ{' '}
-            {formatMoney(round2(taxPlan.otherIncomeBonus + taxPlan.otherIncomesTotal))}
+            {isUsingSlipGross
+              ? `สลิปเงินเดือน ${formatMoney(taxPlan.primaryAnnualGrossIncome)} + โบนัส/อื่นๆ ${formatMoney(
+                  round2(taxPlan.otherIncomeBonus + taxPlan.otherIncomesTotal)
+                )}`
+              : `12 รอบบิล ${formatMoney(taxPlan.cycleGrossIncomeTotal)} + โบนัส/อื่นๆ ${formatMoney(
+                  round2(taxPlan.otherIncomeBonus + taxPlan.otherIncomesTotal)
+                )}`}
           </div>
         </div>
 
@@ -668,16 +869,125 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT: Tax Deductions & Extra Income Form */}
         <div className="lg:col-span-7 min-w-0 space-y-5">
+          {/* Assessable Income Source (PaySlip Vault Regular Salary TOTAL_INCOME) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Receipt className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                    แหล่งเงินได้พึงประเมินหลักทั้งปี (Assessable Income)
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {taxPlan.monthsWithSlipGrossCount > 0 && taxPlan.monthsWithSlipGrossCount < 12
+                    ? `ใช้รายรับรวมจากสลิปเงินเดือน ${taxPlan.monthsWithSlipGrossCount} เดือน + ยอดคำนวณในแอปอีก ${12 - taxPlan.monthsWithSlipGrossCount} เดือน (สลิปโบนัสแยกไว้ด้านล่าง)`
+                    : 'ใช้ยอดรายรับรวม (TOTAL_INCOME) จากสลิปเงินเดือนเป็นฐานเงินได้หลัก แล้วบวกโบนัสและเงินได้ส่วนอื่นๆ ด้านล่าง'}
+                </p>
+              </div>
+              <span className="text-sm sm:text-base font-bold font-mono tabular-nums text-cyan-700 dark:text-cyan-300 shrink-0">
+                {formatMoney(taxPlan.primaryAnnualGrossIncome)}
+              </span>
+            </div>
+
+            <div
+              className={`w-full rounded-xl p-3.5 sm:p-4 border transition-colors ${
+                hasRegularSlipGrossData || isUsingSlipGross
+                  ? 'border-cyan-500/80 bg-cyan-50/70 dark:bg-cyan-950/35 ring-1 ring-cyan-500/25'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">
+                  รายรับรวมจากคลังสลิป (รายเดือน)
+                </span>
+                <div className="flex items-center gap-2">
+                  {grossDiffersFromSlips && (
+                    <button
+                      type="button"
+                      onClick={handleApplySlipGrossIncome}
+                      className="text-[11px] font-semibold text-cyan-700 dark:text-cyan-300 hover:underline cursor-pointer"
+                    >
+                      อัปเดตเป็นยอดล่าสุด
+                    </button>
+                  )}
+                  <span className="text-[11px] font-semibold text-cyan-700 dark:text-cyan-300">
+                    {hasRegularSlipGrossData || isUsingSlipGross ? 'ใช้งานอยู่' : 'รอข้อมูลสลิป'}
+                  </span>
+                </div>
+              </div>
+              <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-cyan-700 dark:text-cyan-300 mt-1">
+                {isUsingSlipGross
+                  ? formatMoney(taxPlan.primaryAnnualGrossIncome)
+                  : hasRegularSlipGrossData
+                  ? formatMoney(yearSlipSync.regularGrossIncomeFromSlips)
+                  : 'ยังไม่มีสลิปเงินเดือนปีนี้'}
+              </div>
+              <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
+                {taxPlan.monthsWithSlipGrossCount > 0
+                  ? `สลิปเงินเดือน ${taxPlan.monthsWithSlipGrossCount} เดือน (${formatMoney(taxPlan.slipGrossIncomeTotal)})` +
+                    (taxPlan.monthsWithSlipGrossCount < 12
+                      ? ` + แอป ${12 - taxPlan.monthsWithSlipGrossCount} เดือน`
+                      : '')
+                  : hasRegularSlipGrossData
+                  ? `สลิปเงินเดือน ${yearSlipSync.regularSlipCount} ใบ (ไม่รวมโบนัส)`
+                  : `บันทึกสลิปเงินเดือนปี ${selectedYear} ในคลังสลิปเพื่อดึงรายรับรวมอัตโนมัติ`}
+              </div>
+            </div>
+
+            {hasRegularSlipGrossData && (
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 p-2.5 sm:p-3 space-y-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-slate-600 dark:text-slate-300 font-mono tabular-nums">
+                    สลิปเงินเดือน ({yearSlipSync.regularSlipCount} ใบ):{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {formatMoney(yearSlipSync.regularGrossIncomeFromSlips)}
+                    </strong>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-cyan-700 dark:text-cyan-300 font-medium">
+                      กรอกรายรับรวมแล้ว {yearSlipSync.regularSlipsWithGrossIncomeCount}/
+                      {yearSlipSync.regularSlipCount} ใบ
+                    </span>
+                    {grossDiffersFromSlips && (
+                      <button
+                        type="button"
+                        onClick={handleApplySlipGrossIncome}
+                        className="font-semibold text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                      >
+                        อัปเดตเป็นยอดล่าสุด
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {yearSlipSync.regularSlipsUsingGrossFallbackCount > 0 && (
+                  <div className="flex items-start gap-1.5 text-amber-700 dark:text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      สลิปเงินเดือนเก่า {yearSlipSync.regularSlipsUsingGrossFallbackCount} ใบยังไม่ได้กรอกช่อง &ldquo;รายรับรวม (TOTAL_INCOME)&rdquo; ระบบคำนวณแทนด้วยสูตร (รายรับสุทธิ + ภาษี + ประกันสังคม) ให้ชั่วคราว
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Extra Income / Bonus */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                   รายได้พิเศษเพิ่มเติมทั้งปี (โบนัส / รายได้อื่น)
                 </h3>
               </div>
-              <span className="text-xs font-mono tabular-nums font-semibold text-slate-600 dark:text-slate-300">
+              <span
+                className={`text-xs sm:text-sm font-mono tabular-nums font-bold shrink-0 ${
+                  taxPlan.otherIncomeBonus > 0
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
                 +{formatMoney(taxPlan.otherIncomeBonus)}
               </span>
             </div>
@@ -703,9 +1013,9 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-semibold font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
                 />
                 {yearSlipSync.bonusSlipCount > 0 && (
-                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                     <span className="text-amber-700 dark:text-amber-300 font-mono tabular-nums">
-                      ยอดโบนัสจากสลิป ({yearSlipSync.bonusSlipCount} ใบ):{' '}
+                      สลิปโบนัสในคลัง ({yearSlipSync.bonusSlipCount} ใบ):{' '}
                       {formatMoney(yearSlipSync.totalBonusIncomeFromSlips)}
                     </span>
                     {bonusDiffersFromSlips ? (
@@ -716,21 +1026,23 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
                             otherIncomeBonus: yearSlipSync.totalBonusIncomeFromSlips,
                           })
                         }
-                        className="font-semibold text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                        className="font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
                       >
-                        ใช้ยอดโบนัสจากสลิป
+                        ดึงจากสลิปโบนัส ({formatMoney(yearSlipSync.totalBonusIncomeFromSlips)})
                       </button>
                     ) : (
                       <span className="text-emerald-600 dark:text-emerald-400 font-medium inline-flex items-center gap-1">
                         <CheckCircle2 className="w-3 h-3" />
-                        <span>ตรงกับสลิปแล้ว</span>
+                        <span>ตรงกับสลิปโบนัสแล้ว</span>
                       </span>
                     )}
                   </div>
                 )}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed sm:pt-5">
-                ระบบรวมฐานเงินเดือน ค่าโอที ค่ากะ เบี้ยขยัน และสวัสดิการจาก 12 รอบบิลให้อัตโนมัติแล้ว หากมีสลิปโบนัสในคลังสามารถกดซิงค์เข้าช่องนี้ได้ทันที
+                {yearSlipSync.bonusSlipCount > 0
+                  ? `ดึงยอดจากสลิปโบนัสในคลัง (${yearSlipSync.bonusSlipCount} ใบ) เข้าช่องนี้โดยตรง แยกจากรายรับรวมสลิปเงินเดือนเพื่อไม่ให้นับซ้ำ และสามารถแก้ไขเพิ่มได้หากมีโบนัสหรือรายได้พิเศษนอกสลิป`
+                  : 'ระบบรวมฐานเงินเดือน ค่าโอที ค่ากะ เบี้ยขยัน และสวัสดิการจาก 12 รอบบิลให้อัตโนมัติแล้ว หากมีสลิปโบนัสในคลังระบบจะดึงยอดเข้าช่องนี้โดยตรง'}
               </p>
             </div>
           </div>
@@ -1808,12 +2120,24 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
             <div className="py-1">
               <div className="flex justify-between gap-2">
                 <span className="text-slate-600 dark:text-slate-300">
-                  เงินได้พึงประเมินรวม (12 เดือน + โบนัส + อื่นๆ)
+                  {isUsingSlipGross
+                    ? 'เงินได้พึงประเมินรวม (สลิปเงินเดือน + โบนัส + อื่นๆ)'
+                    : 'เงินได้พึงประเมินรวม (12 เดือน + โบนัส + อื่นๆ)'}
                 </span>
                 <span className="font-semibold font-mono tabular-nums text-slate-900 dark:text-white shrink-0">
                   {formatMoney(taxPlan.totalAnnualGrossIncome)}
                 </span>
               </div>
+              {isUsingSlipGross && (
+                <div className="text-[11px] text-cyan-700 dark:text-cyan-300 font-mono tabular-nums mt-0.5">
+                  รายรับรวมจากสลิปเงินเดือน: {formatMoney(taxPlan.primaryAnnualGrossIncome)}
+                </div>
+              )}
+              {taxPlan.otherIncomeBonus > 0 && (
+                <div className="text-[11px] text-amber-600 dark:text-amber-400 font-mono tabular-nums mt-0.5">
+                  โบนัส / รายได้พิเศษเพิ่มเติม: +{formatMoney(taxPlan.otherIncomeBonus)}
+                </div>
+              )}
               {taxPlan.otherIncomesTotal > 0 && (
                 <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
                   รวมเงินได้ส่วนอื่นๆ ({taxPlan.otherIncomes.length} รายการ): +{formatMoney(taxPlan.otherIncomesTotal)}
@@ -1858,17 +2182,17 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
 
       {/* 5. 12-Month Gross Income & Withholding Tax Log Table */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="min-w-0">
             <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Receipt className="w-4 h-4 text-rose-500 shrink-0" />
               <span>บันทึกรายได้และภาษีหัก ณ ที่จ่ายทั้ง 12 เดือน (ปี {selectedYear})</span>
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              คลิกที่ตัวเลขในคอลัมน์ &ldquo;ภาษีหัก ณ ที่จ่าย&rdquo; เพื่อแก้ไขรายเดือน หรือกดซิงค์จากคลังสลิปเงินเดือนทั้งปีอัตโนมัติ
+              คลิกตัวเลขในคอลัมน์ &ldquo;รายรับรวม (สลิป)&rdquo; หรือ &ldquo;ภาษีหัก ณ ที่จ่าย&rdquo; เพื่อแก้ไขรายเดือน หรือกดซิงค์จากคลังสลิปทั้งปีอัตโนมัติ
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
             <button
               type="button"
               disabled={isSyncingFromSlips}
@@ -1884,7 +2208,24 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
                 ซิงค์จากคลังสลิป ({yearSlipSync.uniqueCycleCount} เดือน)
               </span>
             </button>
-            <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-cyan-50/80 dark:bg-cyan-950/40 border border-cyan-200 dark:border-cyan-800/70 text-xs font-mono tabular-nums whitespace-nowrap">
+              <span className="text-slate-600 dark:text-slate-300 font-sans">
+                รวมรายรับรวม (สลิปเงินเดือน):
+              </span>
+              <strong className="text-cyan-700 dark:text-cyan-300 font-bold">
+                {taxPlan.monthsWithSlipGrossCount > 0
+                  ? formatMoney(taxPlan.slipGrossIncomeTotal)
+                  : '-'}
+              </strong>
+              {taxPlan.monthsWithSlipGrossCount > 0 && (
+                <span className="text-[11px] text-cyan-700/80 dark:text-cyan-400/80 font-sans">
+                  ({taxPlan.monthsWithSlipGrossCount} เดือน)
+                </span>
+              )}
+            </div>
+
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap">
               รวมภาษีหัก ณ ที่จ่าย:{' '}
               <strong className="text-rose-600 dark:text-rose-400">
                 {formatMoney(taxPlan.totalWithholdingTaxPaid)}
@@ -1894,22 +2235,28 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
         </div>
 
         <div className="overflow-x-auto max-w-full">
-          <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[780px]">
+          <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[900px]">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                <th className="py-3 px-4">รอบเดือน</th>
-                <th className="py-3 px-3">ช่วงวันที่</th>
-                <th className="py-3 px-3 text-right">ฐานเงินเดือน</th>
-                <th className="py-3 px-3 text-right">ค่า OT</th>
-                <th className="py-3 px-3 text-right">ค่ากะ / สวัสดิการ</th>
-                <th className="py-3 px-3 text-right">เงินได้รวมรอบ</th>
-                <th className="py-3 px-3 text-right">ปกส. / กองทุน</th>
-                <th className="py-3 px-4 text-right">ภาษีหัก ณ ที่จ่าย</th>
+                <th className="py-3 px-4 whitespace-nowrap">รอบเดือน</th>
+                <th className="py-3 px-3 whitespace-nowrap">ช่วงวันที่</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">ฐานเงินเดือน</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">ค่า OT</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">ค่ากะ / สวัสดิการ</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">เงินได้รวมรอบ</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap text-cyan-700 dark:text-cyan-300">
+                  รายรับรวม (สลิป)
+                </th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">ปกส. / กองทุน</th>
+                <th className="py-3 px-4 text-right whitespace-nowrap">ภาษีหัก ณ ที่จ่าย</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {taxPlan.monthlyRows.map((row) => {
-                const isEditing = editingTaxCycleKey === row.cycleKey;
+                const isEditingTax = editingTaxCycleKey === row.cycleKey;
+                const isEditingGross = editingGrossCycleKey === row.cycleKey;
+                const cycleSlipBreakdown = yearSlipSync.cycleSlipGrossBreakdown[row.cycleKey];
+                const hasBonusInMonth = Boolean(cycleSlipBreakdown && cycleSlipBreakdown.bonusCount > 0);
                 return (
                   <tr
                     key={row.cycleKey}
@@ -1944,28 +2291,105 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                       {formatMoney(row.allowancesAmount)}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                    <td
+                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                        row.grossIncomeSource === 'SLIP'
+                          ? 'text-slate-500 dark:text-slate-400 font-medium'
+                          : 'font-bold text-slate-900 dark:text-white'
+                      }`}
+                    >
                       {formatMoney(row.grossIncome)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      {isEditingGross && !isMoneyHidden ? (
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="any"
+                            value={editingGrossValue}
+                            placeholder="0.00"
+                            aria-label={`แก้ไขรายรับรวม (สลิป) เดือน ${row.monthName}`}
+                            onChange={(e) => setEditingGrossValue(e.target.value)}
+                            autoFocus
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleCommitCycleGross(row.cycleKey);
+                              if (e.key === 'Escape') setEditingGrossCycleKey(null);
+                            }}
+                            className="w-28 px-2 py-1 rounded-lg border border-cyan-500 bg-white dark:bg-slate-800 text-right text-base sm:text-xs font-bold font-mono tabular-nums text-cyan-700 dark:text-cyan-300 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleCommitCycleGross(row.cycleKey)}
+                            className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            บันทึก
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="inline-flex flex-col items-end">
+                          <button
+                            type="button"
+                            disabled={isMoneyHidden}
+                            onClick={() => {
+                              if (isMoneyHidden) return;
+                              setEditingTaxCycleKey(null);
+                              setEditingGrossCycleKey(row.cycleKey);
+                              setEditingGrossValue(
+                                row.slipGrossIncome !== null && row.slipGrossIncome > 0
+                                  ? String(row.slipGrossIncome)
+                                  : ''
+                              );
+                            }}
+                            title={
+                              isMoneyHidden
+                                ? 'ปิดโหมดซ่อนเงินเพื่อดูหรือแก้ไขรายรับรวม'
+                                : 'คลิกเพื่อแก้ไขรายรับรวม (สลิป) ของเดือนนี้ (เว้นว่างเพื่อใช้ยอดคำนวณในแอป)'
+                            }
+                            className={`group inline-flex items-center gap-1.5 font-mono tabular-nums ${
+                              row.slipGrossIncome !== null && row.slipGrossIncome > 0
+                                ? 'font-bold text-cyan-700 dark:text-cyan-400'
+                                : 'font-medium text-slate-400 dark:text-slate-500'
+                            } ${
+                              isMoneyHidden
+                                ? 'cursor-default opacity-80'
+                                : 'hover:text-sky-600 dark:hover:text-sky-300 cursor-pointer'
+                            }`}
+                          >
+                            <span>
+                              {row.slipGrossIncome !== null && row.slipGrossIncome > 0
+                                ? formatMoney(row.slipGrossIncome)
+                                : '-'}
+                            </span>
+                            {!isMoneyHidden && (
+                              <Pencil className="w-3 h-3 opacity-40 group-hover:opacity-100 transition-opacity" />
+                            )}
+                          </button>
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                       {formatMoney(row.socialSecurity)} / {formatMoney(row.providentFund)}
                     </td>
                     <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                      {isEditing && !isMoneyHidden ? (
+                      {isEditingTax && !isMoneyHidden ? (
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <input
                             type="number"
+                            inputMode="decimal"
                             min="0"
                             step="any"
                             value={editingTaxValue}
                             placeholder="0.00"
+                            aria-label={`แก้ไขภาษีหัก ณ ที่จ่าย เดือน ${row.monthName}`}
                             onChange={(e) => setEditingTaxValue(e.target.value)}
                             autoFocus
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') handleCommitCycleTax(row.cycleKey);
                               if (e.key === 'Escape') setEditingTaxCycleKey(null);
                             }}
-                            className="w-24 px-2 py-1 rounded-lg border border-sky-500 bg-white dark:bg-slate-800 text-right text-xs font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 focus:outline-none"
+                            className="w-24 px-2 py-1 rounded-lg border border-sky-500 bg-white dark:bg-slate-800 text-right text-base sm:text-xs font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 focus:outline-none"
                           />
                           <button
                             type="button"
@@ -1976,30 +2400,38 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
                           </button>
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          disabled={isMoneyHidden}
-                          onClick={() => {
-                            if (isMoneyHidden) return;
-                            setEditingTaxCycleKey(row.cycleKey);
-                            setEditingTaxValue(row.taxPaid > 0 ? String(row.taxPaid) : '');
-                          }}
-                          title={
-                            isMoneyHidden
-                              ? 'ปิดโหมดซ่อนเงินเพื่อดูหรือแก้ไขภาษี'
-                              : 'คลิกเพื่อแก้ไขภาษีหัก ณ ที่จ่ายของเดือนนี้'
-                          }
-                          className={`group inline-flex items-center gap-1.5 font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 ${
-                            isMoneyHidden
-                              ? 'cursor-default opacity-80'
-                              : 'hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer'
-                          }`}
-                        >
-                          <span>{formatMoney(row.taxPaid)}</span>
-                          {!isMoneyHidden && (
-                            <Pencil className="w-3 h-3 opacity-40 group-hover:opacity-100 transition-opacity" />
+                        <div className="inline-flex flex-col items-end">
+                          <button
+                            type="button"
+                            disabled={isMoneyHidden}
+                            onClick={() => {
+                              if (isMoneyHidden) return;
+                              setEditingGrossCycleKey(null);
+                              setEditingTaxCycleKey(row.cycleKey);
+                              setEditingTaxValue(row.taxPaid > 0 ? String(row.taxPaid) : '');
+                            }}
+                            title={
+                              isMoneyHidden
+                                ? 'ปิดโหมดซ่อนเงินเพื่อดูหรือแก้ไขภาษี'
+                                : 'คลิกเพื่อแก้ไขภาษีหัก ณ ที่จ่ายของเดือนนี้'
+                            }
+                            className={`group inline-flex items-center gap-1.5 font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 ${
+                              isMoneyHidden
+                                ? 'cursor-default opacity-80'
+                                : 'hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer'
+                            }`}
+                          >
+                            <span>{formatMoney(row.taxPaid)}</span>
+                            {!isMoneyHidden && (
+                              <Pencil className="w-3 h-3 opacity-40 group-hover:opacity-100 transition-opacity" />
+                            )}
+                          </button>
+                          {hasBonusInMonth && row.taxPaid > 0 && (
+                            <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400 leading-tight">
+                              รวมภาษีโบนัส
+                            </span>
                           )}
-                        </button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -2008,8 +2440,13 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
             </tbody>
             <tfoot>
               <tr className="bg-slate-100/90 dark:bg-slate-800/80 border-t-2 border-slate-300 dark:border-slate-700 font-bold text-xs sm:text-sm">
-                <td colSpan={2} className="py-3 px-4 text-slate-900 dark:text-white">
-                  รวมทั้งปี {selectedYear} (12 รอบบิล)
+                <td colSpan={2} className="py-3 px-4 text-slate-900 dark:text-white whitespace-nowrap">
+                  <div>รวมทั้งปี {selectedYear} (12 รอบบิล)</div>
+                  {taxPlan.monthsWithSlipGrossCount > 0 && (
+                    <div className="text-[11px] font-normal text-cyan-700 dark:text-cyan-300 font-mono tabular-nums mt-0.5">
+                      รวมใช้คำนวณภาษี 12 เดือน: {formatMoney(taxPlan.combinedMonthlyGrossIncomeTotal)}
+                    </div>
+                  )}
                 </td>
                 <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap">
                   {formatMoney(totalBaseSalarySum)}
@@ -2023,11 +2460,23 @@ export const TaxCalculatorView: React.FC<TaxCalculatorViewProps> = ({
                 <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
                   {formatMoney(taxPlan.cycleGrossIncomeTotal)}
                 </td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums text-cyan-700 dark:text-cyan-400 whitespace-nowrap">
+                  <div>
+                    {taxPlan.monthsWithSlipGrossCount > 0
+                      ? formatMoney(taxPlan.slipGrossIncomeTotal)
+                      : '-'}
+                  </div>
+                  {taxPlan.monthsWithSlipGrossCount > 0 && (
+                    <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                      {taxPlan.monthsWithSlipGrossCount}/12 เดือน
+                    </div>
+                  )}
+                </td>
                 <td className="py-3 px-3 text-right font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
                   {formatMoney(totalAutoSsoSum)} / {formatMoney(totalAutoPvdSum)}
                 </td>
                 <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
-                  {formatMoney(taxPlan.totalWithholdingTaxPaid)}
+                  {formatMoney(taxPlan.cycleWithholdingTaxPaid)}
                 </td>
               </tr>
             </tfoot>

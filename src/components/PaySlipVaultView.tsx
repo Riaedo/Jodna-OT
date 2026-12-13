@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -123,6 +123,22 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
 }) => {
   const { formatMoney } = useMoneyVisibility();
   const [searchQuery, setSearchQuery] = useState('');
+  const getSlipYear = (cycleKey?: string): string => {
+    const match = /^(\d{4})-\d{2}$/.exec((cycleKey || '').trim());
+    return match ? match[1] : '';
+  };
+
+  const [yearFilter, setYearFilter] = useState<string>(() => {
+    const years = Array.from(
+      new Set(
+        paySlips
+          .map((s) => getSlipYear(s.cycleKey))
+          .filter((y): y is string => Boolean(y))
+      )
+    ).sort((a, b) => b.localeCompare(a));
+    return years[0] || 'all';
+  });
+  const userChangedYearFilterRef = useRef<boolean>(false);
   const [cycleFilter, setCycleFilter] = useState<string>('all');
 
   // Upload / Edit Modal state
@@ -137,6 +153,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
   const [imageSizeBytes, setImageSizeBytes] = useState(0);
   const [modalZoomPercent, setModalZoomPercent] = useState<100 | 150 | 200>(100);
   const [baseSalaryInput, setBaseSalaryInput] = useState('');
+  const [grossIncomeInput, setGrossIncomeInput] = useState('');
   const [netIncomeInput, setNetIncomeInput] = useState('');
   const [incomeTaxInput, setIncomeTaxInput] = useState('');
   const [socialSecurityInput, setSocialSecurityInput] = useState('');
@@ -159,13 +176,67 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
+  const availableYears = useMemo(() => {
+    const counts = new Map<string, number>();
+    paySlips.forEach((s) => {
+      const y = getSlipYear(s.cycleKey);
+      if (y) {
+        counts.set(y, (counts.get(y) || 0) + 1);
+      }
+    });
+    return Array.from(counts.entries())
+      .map(([year, count]) => ({ year, count }))
+      .sort((a, b) => b.year.localeCompare(a.year));
+  }, [paySlips]);
+
+  // Auto-select latest available year when slips load asynchronously from cloud,
+  // or fall back cleanly if the currently selected year no longer has any slips
+  useEffect(() => {
+    if (availableYears.length === 0) {
+      if (yearFilter !== 'all') {
+        setYearFilter('all');
+      }
+      return;
+    }
+    if (!userChangedYearFilterRef.current && yearFilter === 'all') {
+      setYearFilter(availableYears[0].year);
+      return;
+    }
+    if (
+      yearFilter !== 'all' &&
+      !availableYears.some((item) => item.year === yearFilter)
+    ) {
+      setYearFilter(availableYears[0].year);
+      setCycleFilter('all');
+    }
+  }, [availableYears, yearFilter]);
+
+  const slipsInSelectedYearCount = useMemo(() => {
+    if (yearFilter === 'all') return paySlips.length;
+    return paySlips.filter((s) => getSlipYear(s.cycleKey) === yearFilter).length;
+  }, [paySlips, yearFilter]);
+
   const availableCycles = useMemo(() => {
     const set = new Set<string>();
     paySlips.forEach((s) => {
-      if (s.cycleKey) set.add(s.cycleKey);
+      if (!s.cycleKey) return;
+      if (yearFilter !== 'all' && getSlipYear(s.cycleKey) !== yearFilter) return;
+      set.add(s.cycleKey);
     });
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [paySlips]);
+  }, [paySlips, yearFilter]);
+
+  const handleYearFilterChange = (nextYear: string) => {
+    userChangedYearFilterRef.current = true;
+    setYearFilter(nextYear);
+    if (
+      nextYear !== 'all' &&
+      cycleFilter !== 'all' &&
+      getSlipYear(cycleFilter) !== nextYear
+    ) {
+      setCycleFilter('all');
+    }
+  };
 
   const filteredSlips = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -178,6 +249,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
         return (b.createdAt || '').localeCompare(a.createdAt || '');
       })
       .filter((s) => {
+        if (yearFilter !== 'all' && getSlipYear(s.cycleKey) !== yearFilter) return false;
         if (cycleFilter !== 'all' && s.cycleKey !== cycleFilter) return false;
         if (!q) return true;
         const periodLabel = s.payPeriodLabel || formatPayPeriodThaiLabel(s.cycleKey);
@@ -189,7 +261,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
           typeKeywords.includes(q)
         );
       });
-  }, [paySlips, cycleFilter, searchQuery]);
+  }, [paySlips, yearFilter, cycleFilter, searchQuery]);
 
   // Existing slips matching BOTH (cycleKey + slipType) when adding a new slip
   const existingSlipsForCycle = useMemo(() => {
@@ -227,6 +299,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
     setImageSizeBytes(0);
     setModalZoomPercent(100);
     setBaseSalaryInput('');
+    setGrossIncomeInput('');
     setNetIncomeInput('');
     setIncomeTaxInput('');
     setSocialSecurityInput('');
@@ -251,6 +324,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
     setImageSizeBytes(slip.fileSizeBytes || 0);
     setModalZoomPercent(100);
     setBaseSalaryInput(formatAmountInput(slip.baseSalary));
+    setGrossIncomeInput(formatAmountInput(slip.grossIncome));
     setNetIncomeInput(formatAmountInput(slip.netIncome));
     setIncomeTaxInput(formatAmountInput(slip.incomeTax));
     setSocialSecurityInput(formatAmountInput(slip.socialSecurity));
@@ -367,15 +441,19 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
     });
 
     const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
+    const appTotalGrossIncome = round2(
+      effectiveSalary + summary.totalOtAmount + summary.totalWelfareAmount
+    );
 
     setBaseSalaryInput(String(round2(effectiveSalary)));
+    setGrossIncomeInput(String(appTotalGrossIncome));
     setNetIncomeInput(String(round2(summary.netIncome)));
     setIncomeTaxInput(String(recordedTax));
     setSocialSecurityInput(String(round2(summary.socialSecurityAmount)));
 
     setAutoFillNotice(
       hasRecordedAttendance
-        ? `ดึงตัวเลขจากบันทึกเวลาทำงานจริงรอบ ${cleanCycleKey} เรียบร้อยแล้ว สามารถแก้ไขตัวเลขให้ตรงกับสลิปจริงได้ทันที`
+        ? `ดึงตัวเลขจากบันทึกเวลาทำงานจริงรอบ ${cleanCycleKey} เรียบร้อยแล้ว (รวมรายรับรวมก่อนหัก SSO/PVD/ภาษี) สามารถแก้ไขให้ตรงกับสลิปจริงได้ทันที`
         : `ดึงตัวเลขจากตารางกะมาตรฐานรอบ ${cleanCycleKey} เรียบร้อยแล้ว (ยังไม่มีบันทึก OT/ลา รายวัน) สามารถแก้ไขให้ตรงกับสลิปจริงได้`
     );
   };
@@ -396,6 +474,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
     }
 
     const parsedBaseSalary = parseOptionalNonNegAmount(baseSalaryInput);
+    const parsedGrossIncome = parseOptionalNonNegAmount(grossIncomeInput);
     const parsedNetIncome = parseOptionalNonNegAmount(netIncomeInput);
     const parsedIncomeTax = parseOptionalNonNegAmount(incomeTaxInput);
     const parsedSocialSecurity = parseOptionalNonNegAmount(socialSecurityInput);
@@ -415,6 +494,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
         slipType: slipTypeInput,
         imageDataUrl: imagePreviewUrl,
         ...(parsedBaseSalary !== undefined ? { baseSalary: parsedBaseSalary } : {}),
+        ...(parsedGrossIncome !== undefined ? { grossIncome: parsedGrossIncome } : {}),
         ...(parsedNetIncome !== undefined ? { netIncome: parsedNetIncome } : {}),
         ...(parsedIncomeTax !== undefined ? { incomeTax: parsedIncomeTax } : {}),
         ...(parsedSocialSecurity !== undefined ? { socialSecurity: parsedSocialSecurity } : {}),
@@ -664,39 +744,59 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-1 flex-col sm:flex-row gap-2.5">
-          <div className="relative flex-1 max-w-md">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 max-w-full">
+        <div className="flex flex-1 flex-col sm:flex-row sm:flex-wrap gap-2.5 min-w-0">
+          <div className="relative flex-1 min-w-0 sm:min-w-[200px] sm:max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ค้นหาตามรอบเดือนหรือประเภท (เช่น มกราคม, 2026-01, โบนัส)..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+              className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
             />
           </div>
 
-          <select
-            value={cycleFilter}
-            onChange={(e) => setCycleFilter(e.target.value)}
-            aria-label="กรองตามรอบเดือน"
-            className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500"
-          >
-            <option value="all">ทุกรอบเดือน ({paySlips.length})</option>
-            {availableCycles.map((ck) => (
-              <option key={ck} value={ck}>
-                {formatPayPeriodThaiLabel(ck)}
-              </option>
-            ))}
-          </select>
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 min-w-0">
+            <select
+              value={yearFilter}
+              onChange={(e) => handleYearFilterChange(e.target.value)}
+              aria-label="กรองตามปี"
+              className="w-full sm:w-auto min-w-0 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-sm font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+            >
+              <option value="all">ทุกปี ({paySlips.length})</option>
+              {availableYears.map(({ year, count }) => (
+                <option key={year} value={year}>
+                  ปี {year} ({count})
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={cycleFilter}
+              onChange={(e) => setCycleFilter(e.target.value)}
+              aria-label="กรองตามรอบเดือน"
+              className="w-full sm:w-auto min-w-0 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-sm font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+            >
+              <option value="all">ทุกรอบเดือน ({slipsInSelectedYearCount})</option>
+              {availableCycles.map((ck) => (
+                <option key={ck} value={ck}>
+                  {formatPayPeriodThaiLabel(ck)}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        {(searchQuery || cycleFilter !== 'all') && (
+        {(searchQuery ||
+          cycleFilter !== 'all' ||
+          (yearFilter !== 'all' && availableYears.length > 1)) && (
           <button
             type="button"
             onClick={() => {
+              userChangedYearFilterRef.current = true;
               setSearchQuery('');
+              setYearFilter('all');
               setCycleFilter('all');
             }}
             className="text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline self-start sm:self-center whitespace-nowrap shrink-0 cursor-pointer"
@@ -732,12 +832,14 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
       ) : filteredSlips.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-2">
           <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-            ไม่พบสลิปที่ตรงกับการค้นหาหรือรอบเดือนที่เลือก
+            ไม่พบสลิปที่ตรงกับการค้นหา ปี หรือรอบเดือนที่เลือก
           </p>
           <button
             type="button"
             onClick={() => {
+              userChangedYearFilterRef.current = true;
               setSearchQuery('');
+              setYearFilter('all');
               setCycleFilter('all');
             }}
             className="text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer"
@@ -748,13 +850,16 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
       ) : (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
           <div className="overflow-x-auto max-w-full">
-            <table className="w-full text-left border-collapse min-w-[1040px]">
+            <table className="w-full text-left border-collapse min-w-[1180px]">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/60 text-xs font-semibold text-slate-600 dark:text-slate-300">
                   <th className="py-3 px-4 w-28">ตัวอย่างสลิป</th>
                   <th className="py-3 px-3">รอบเดือน</th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">
                     เงินเดือน <span className="text-[10px] font-mono text-slate-400">(ACT_BASE_SALARY)</span>
+                  </th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">
+                    รายรับรวม <span className="text-[10px] font-mono text-sky-500 dark:text-sky-400">(TOTAL_INCOME)</span>
                   </th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">
                     หักภาษี <span className="text-[10px] font-mono text-slate-400">(INCOME_TAX)</span>
@@ -811,10 +916,15 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                           <span className="font-semibold text-slate-900 dark:text-white">
                             {periodTitle}
                           </span>
-                          {isBonusSlip && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 border border-amber-300/80 dark:border-amber-700/70 text-amber-800 dark:text-amber-300 text-[10px] font-bold leading-none">
+                          {isBonusSlip ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 border border-amber-300/80 dark:border-amber-700/70 text-amber-800 dark:text-amber-300 text-[10px] font-bold leading-none shrink-0">
                               <Gift className="w-2.5 h-2.5 shrink-0" />
                               <span>โบนัส</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-cyan-100 dark:bg-cyan-950/70 border border-cyan-300/80 dark:border-cyan-700/70 text-cyan-800 dark:text-cyan-300 text-[10px] font-bold leading-none shrink-0">
+                              <FileText className="w-2.5 h-2.5 shrink-0" />
+                              <span>เงินเดือน</span>
                             </span>
                           )}
                         </div>
@@ -838,6 +948,24 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                       {/* Base Salary (ACT_BASE_SALARY) */}
                       <td className="py-3 px-3 text-right font-mono tabular-nums text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {typeof slip.baseSalary === 'number' ? formatMoney(slip.baseSalary) : '-'}
+                      </td>
+
+                      {/* Total Gross Income (TOTAL_INCOME) */}
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        {typeof slip.grossIncome === 'number' && slip.grossIncome > 0 ? (
+                          <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-sky-700 dark:text-sky-300">
+                            {formatMoney(slip.grossIncome)}
+                          </span>
+                        ) : (
+                          <div className="flex flex-col items-end">
+                            <span className="font-mono tabular-nums text-xs sm:text-sm text-slate-400 dark:text-slate-500">
+                              -
+                            </span>
+                            <span className="text-[10px] font-medium text-amber-600/80 dark:text-amber-400/80">
+                              ยังไม่กรอก
+                            </span>
+                          </div>
+                        )}
                       </td>
 
                       {/* Income Tax (INCOME_TAX) & Annual Tax Sync Status */}
@@ -980,8 +1108,8 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   {editingSlip
-                    ? 'แก้ไขรอบเดือน ตัวเลข 4 รายการ หรือเปลี่ยนไฟล์ภาพสลิปแล้วบันทึกทับรายการเดิมได้ทันที'
-                    : 'อัปโหลดไฟล์ PDF หรือภาพสลิป ขยายภาพดูตัวเลขแล้วกรอกหรือกดดึงตัวเลขจากข้อมูลรอบเดือนในแอป'}
+                    ? 'แก้ไขรอบเดือน ตัวเลข 5 รายการ หรือเปลี่ยนไฟล์ภาพสลิปแล้วบันทึกทับรายการเดิมได้ทันที'
+                    : 'อัปโหลดไฟล์ PDF หรือภาพสลิป ขยายภาพดูตัวเลขแล้วกรอกหรือกดดึงค่าจากในแอปอัตโนมัติ'}
                 </p>
               </div>
               <button
@@ -1330,17 +1458,17 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                 )}
               </div>
 
-              {/* Step 3: Manual 4 Key Payroll Figures + Auto-Fill Button */}
+              {/* Step 3: Manual 5 Key Payroll Figures + Auto-Fill Button */}
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
-                      ข้อมูลตัวเลขหลัก 4 รายการ (บาท / THB)
+                      ข้อมูลตัวเลขหลัก 5 รายการ (บาท / THB)
                     </span>
                     <span className="text-[11px] text-slate-400 dark:text-slate-500">
                       {slipTypeInput === 'bonus'
-                        ? 'กรอกยอดโบนัสก่อนหัก รายรับสุทธิ และภาษีหัก ณ ที่จ่ายตามสลิปโบนัสจริง'
-                        : 'กรอกตามสลิปจริง หรือกดดึงตัวเลขจากแอปแล้วปรับแก้ให้ตรง'}
+                        ? 'กรอกยอดโบนัสก่อนหัก รายรับรวม รายรับสุทธิ และภาษีหัก ณ ที่จ่ายตามสลิปโบนัสจริง'
+                        : 'กรอกตามสลิปจริง หรือกดดึงค่าจากในแอปอัตโนมัติแล้วปรับแก้ให้ตรง'}
                     </span>
                   </div>
 
@@ -1351,7 +1479,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-cyan-200 dark:border-cyan-800/70 bg-cyan-50 dark:bg-cyan-950/50 hover:bg-cyan-100 dark:hover:bg-cyan-900/60 text-cyan-700 dark:text-cyan-300 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>ดึงตัวเลขจากข้อมูลรอบเดือนในแอป</span>
+                      <span>ดึงค่าจากในแอปอัตโนมัติ</span>
                     </button>
                   )}
                 </div>
@@ -1369,40 +1497,42 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                       htmlFor="payslip-base-salary"
                       className="text-xs font-medium text-slate-600 dark:text-slate-300 block"
                     >
-                      {slipTypeInput === 'bonus' ? '1. ยอดโบนัสก่อนหัก ' : '1. รายได้ / เงินเดือน '}
+                      {slipTypeInput === 'bonus' ? '1. ยอดโบนัสก่อนหัก ' : '1. เงินเดือน '}
                       <span className="font-mono text-[10px] text-slate-400">(ACT_BASE_SALARY)</span>
                     </label>
                     <input
                       id="payslip-base-salary"
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="any"
                       placeholder="0.00"
                       value={baseSalaryInput}
                       onFocus={(e) => handleAmountFocus(baseSalaryInput, setBaseSalaryInput, e)}
                       onChange={(e) => setBaseSalaryInput(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-semibold font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500 text-right"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500 text-right"
                     />
                   </div>
 
                   <div className="space-y-1.5">
                     <label
-                      htmlFor="payslip-net-income"
+                      htmlFor="payslip-gross-income"
                       className="text-xs font-medium text-slate-600 dark:text-slate-300 block"
                     >
-                      2. รายรับสุทธิ{' '}
-                      <span className="font-mono text-[10px] text-slate-400">(ACT_INCOME)</span>
+                      2. รายรับรวม{' '}
+                      <span className="font-mono text-[10px] text-sky-600 dark:text-sky-400">(TOTAL_INCOME)</span>
                     </label>
                     <input
-                      id="payslip-net-income"
+                      id="payslip-gross-income"
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="any"
                       placeholder="0.00"
-                      value={netIncomeInput}
-                      onFocus={(e) => handleAmountFocus(netIncomeInput, setNetIncomeInput, e)}
-                      onChange={(e) => setNetIncomeInput(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-semibold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-right"
+                      value={grossIncomeInput}
+                      onFocus={(e) => handleAmountFocus(grossIncomeInput, setGrossIncomeInput, e)}
+                      onChange={(e) => setGrossIncomeInput(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-sky-50/50 dark:bg-sky-950/30 border border-sky-300/80 dark:border-sky-700/80 text-base sm:text-sm font-bold font-mono tabular-nums text-sky-700 dark:text-sky-300 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-right"
                     />
                   </div>
 
@@ -1417,13 +1547,14 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                     <input
                       id="payslip-income-tax"
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="any"
                       placeholder="0.00"
                       value={incomeTaxInput}
                       onFocus={(e) => handleAmountFocus(incomeTaxInput, setIncomeTaxInput, e)}
                       onChange={(e) => setIncomeTaxInput(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-semibold font-mono tabular-nums text-rose-600 dark:text-rose-400 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-right"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold font-mono tabular-nums text-rose-600 dark:text-rose-400 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-right"
                     />
                   </div>
 
@@ -1438,6 +1569,7 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                     <input
                       id="payslip-social-security"
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="any"
                       placeholder="0.00"
@@ -1446,7 +1578,29 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                         handleAmountFocus(socialSecurityInput, setSocialSecurityInput, e)
                       }
                       onChange={(e) => setSocialSecurityInput(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-semibold font-mono tabular-nums text-amber-600 dark:text-amber-400 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-right"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold font-mono tabular-nums text-amber-600 dark:text-amber-400 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-right"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <label
+                      htmlFor="payslip-net-income"
+                      className="text-xs font-medium text-slate-600 dark:text-slate-300 block"
+                    >
+                      5. รายรับสุทธิ{' '}
+                      <span className="font-mono text-[10px] text-slate-400">(ACT_INCOME)</span>
+                    </label>
+                    <input
+                      id="payslip-net-income"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="any"
+                      placeholder="0.00"
+                      value={netIncomeInput}
+                      onFocus={(e) => handleAmountFocus(netIncomeInput, setNetIncomeInput, e)}
+                      onChange={(e) => setNetIncomeInput(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-right"
                     />
                   </div>
                 </div>
@@ -1561,10 +1715,15 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
                   <h4 className="text-sm font-bold truncate">
                     {previewSlip.payPeriodLabel || formatPayPeriodThaiLabel(previewSlip.cycleKey)}
                   </h4>
-                  {getNormalizedSlipType(previewSlip) === 'bonus' && (
+                  {getNormalizedSlipType(previewSlip) === 'bonus' ? (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[10px] font-bold leading-none shrink-0">
                       <Gift className="w-2.5 h-2.5 shrink-0" />
                       <span>โบนัส</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 text-[10px] font-bold leading-none shrink-0">
+                      <FileText className="w-2.5 h-2.5 shrink-0" />
+                      <span>เงินเดือน</span>
                     </span>
                   )}
                 </div>
@@ -1658,14 +1817,23 @@ export const PaySlipVaultView: React.FC<PaySlipVaultViewProps> = ({
 
             {/* Saved Summary Strip in Lightbox */}
             {(typeof previewSlip.baseSalary === 'number' ||
+              typeof previewSlip.grossIncome === 'number' ||
               typeof previewSlip.netIncome === 'number' ||
               typeof previewSlip.incomeTax === 'number' ||
               typeof previewSlip.socialSecurity === 'number') && (
-              <div className="px-4 py-2.5 bg-slate-800/95 border-b border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="px-4 py-2.5 bg-slate-800/95 border-b border-slate-800 grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
                 <div>
                   <span className="text-slate-400 block text-[11px]">เงินเดือน (ACT_BASE_SALARY)</span>
                   <span className="font-bold font-mono tabular-nums text-white">
                     {typeof previewSlip.baseSalary === 'number' ? formatMoney(previewSlip.baseSalary) : '-'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[11px]">รายรับรวม (TOTAL_INCOME)</span>
+                  <span className="font-bold font-mono tabular-nums text-sky-300">
+                    {typeof previewSlip.grossIncome === 'number' && previewSlip.grossIncome > 0
+                      ? formatMoney(previewSlip.grossIncome)
+                      : '-'}
                   </span>
                 </div>
                 <div>

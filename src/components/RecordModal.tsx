@@ -12,16 +12,14 @@ import {
   Clock,
   Expand,
   Loader2,
-  Moon,
   RefreshCw,
   Save,
   Sparkles,
-  Sun,
   Trash2,
   X,
 } from 'lucide-react';
 import { useMoneyVisibility } from '../context/MoneyVisibilityContext';
-import { round2 } from '../utils/calculator';
+import { getEffectiveShiftPeriod, round2 } from '../utils/calculator';
 import { compressEvidencePhoto } from '../utils/imageCompression';
 import {
   calculateAutoOtFromClockTimes,
@@ -52,7 +50,7 @@ export const RecordModal: React.FC<RecordModalProps> = ({
 }) => {
   const { formatMoney } = useMoneyVisibility();
   const [shiftType, setShiftType] = useState<ShiftType>(record?.shiftType || 'NORMAL');
-  const [shiftPeriod, setShiftPeriod] = useState<ShiftPeriod>(record?.shiftPeriod || 'DAY');
+  const [shiftOverride, setShiftOverride] = useState<ShiftPeriod | undefined>(record?.shiftOverride);
   const [clockInTime, setClockInTime] = useState<string>(record?.clockInTime || '');
   const [clockOutTime, setClockOutTime] = useState<string>(record?.clockOutTime || '');
   const [clockInPhotoUrl, setClockInPhotoUrl] = useState<string>(() =>
@@ -77,7 +75,7 @@ export const RecordModal: React.FC<RecordModalProps> = ({
   useEffect(() => {
     if (record) {
       setShiftType(record.shiftType);
-      setShiftPeriod(record.shiftPeriod || 'DAY');
+      setShiftOverride(record.shiftOverride);
       setClockInTime(record.clockInTime || '');
       setClockOutTime(record.clockOutTime || '');
       setClockInPhotoUrl(getEffectiveClockInPhoto(record));
@@ -93,19 +91,51 @@ export const RecordModal: React.FC<RecordModalProps> = ({
     }
   }, [record]);
 
+  const autoShiftPeriod = useMemo<ShiftPeriod>(
+    () =>
+      record
+        ? getEffectiveShiftPeriod(
+            { date: record.date, shiftPeriod: record.shiftPeriod, shiftOverride: undefined },
+            settings
+          )
+        : 'DAY',
+    [
+      record?.date,
+      record?.shiftPeriod,
+      settings.shiftWorkEnabled,
+      settings.shiftGroup,
+      settings.shiftReferenceDate,
+      settings.shiftReferencePeriod,
+      settings.shiftReferenceType,
+    ]
+  );
+
+  const effectiveShiftPeriod: ShiftPeriod = shiftOverride ?? autoShiftPeriod;
+
   const autoOt = useMemo(
     () =>
       calculateAutoOtFromClockTimes({
         date: record?.date,
         clockInTime,
         clockOutTime,
-        shiftPeriod,
+        shiftPeriod: effectiveShiftPeriod,
+        shiftOverride,
         shiftType,
         shiftGroup: settings.shiftGroup,
         records,
         summary,
       }),
-    [record?.date, clockInTime, clockOutTime, shiftPeriod, shiftType, settings.shiftGroup, records, summary]
+    [
+      record?.date,
+      clockInTime,
+      clockOutTime,
+      effectiveShiftPeriod,
+      shiftOverride,
+      shiftType,
+      settings.shiftGroup,
+      records,
+      summary,
+    ]
   );
 
   if (!isOpen || !record) return null;
@@ -113,14 +143,16 @@ export const RecordModal: React.FC<RecordModalProps> = ({
   const applyAutoOtFor = (
     nextIn: string,
     nextOut: string,
-    nextPeriod: ShiftPeriod,
+    nextOverride: ShiftPeriod | undefined,
     nextType: ShiftType
   ) => {
+    const nextPeriod = nextOverride ?? autoShiftPeriod;
     const calc = calculateAutoOtFromClockTimes({
       date: record.date,
       clockInTime: nextIn,
       clockOutTime: nextOut,
       shiftPeriod: nextPeriod,
+      shiftOverride: nextOverride,
       shiftType: nextType,
       shiftGroup: settings.shiftGroup,
       records,
@@ -137,28 +169,28 @@ export const RecordModal: React.FC<RecordModalProps> = ({
   const handleClockInChange = (val: string) => {
     setClockInTime(val);
     if (clockOutTime) {
-      applyAutoOtFor(val, clockOutTime, shiftPeriod, shiftType);
+      applyAutoOtFor(val, clockOutTime, shiftOverride, shiftType);
     }
   };
 
   const handleClockOutChange = (val: string) => {
     setClockOutTime(val);
     if (val) {
-      applyAutoOtFor(clockInTime, val, shiftPeriod, shiftType);
+      applyAutoOtFor(clockInTime, val, shiftOverride, shiftType);
     }
   };
 
-  const handleShiftPeriodChange = (nextPeriod: ShiftPeriod) => {
-    setShiftPeriod(nextPeriod);
+  const handleShiftOverrideChange = (nextOverride: ShiftPeriod | undefined) => {
+    setShiftOverride(nextOverride);
     if (clockOutTime) {
-      applyAutoOtFor(clockInTime, clockOutTime, nextPeriod, shiftType);
+      applyAutoOtFor(clockInTime, clockOutTime, nextOverride, shiftType);
     }
   };
 
   const handleShiftTypeChange = (nextType: ShiftType) => {
     setShiftType(nextType);
     if (clockOutTime) {
-      applyAutoOtFor(clockInTime, clockOutTime, shiftPeriod, nextType);
+      applyAutoOtFor(clockInTime, clockOutTime, shiftOverride, nextType);
     }
   };
 
@@ -215,7 +247,8 @@ export const RecordModal: React.FC<RecordModalProps> = ({
     onSave({
       ...record,
       shiftType,
-      shiftPeriod,
+      shiftPeriod: effectiveShiftPeriod,
+      shiftOverride,
       clockInTime: clockInTime || undefined,
       clockOutTime: clockOutTime || undefined,
       clockInPhotoUrl: clockInPhotoUrl || undefined,
@@ -235,6 +268,8 @@ export const RecordModal: React.FC<RecordModalProps> = ({
     onSave({
       ...record,
       shiftType: 'NORMAL',
+      shiftPeriod: autoShiftPeriod,
+      shiftOverride: undefined,
       clockInTime: undefined,
       clockOutTime: undefined,
       clockInPhotoUrl: undefined,
@@ -403,7 +438,7 @@ export const RecordModal: React.FC<RecordModalProps> = ({
                 {manualDiffersFromAuto && (
                   <button
                     type="button"
-                    onClick={() => applyAutoOtFor(clockInTime, clockOutTime, shiftPeriod, shiftType)}
+                    onClick={() => applyAutoOtFor(clockInTime, clockOutTime, shiftOverride, shiftType)}
                     className="font-bold text-cyan-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     ใช้ค่าอัตโนมัติ ({autoOt.totalHours} ชม.)
@@ -601,36 +636,56 @@ export const RecordModal: React.FC<RecordModalProps> = ({
               )}
             </div>
 
-            {/* 4. Shift Period & Shift/Leave Status (Compact Override Controls) */}
+            {/* 4. Shift Period Override & Shift/Leave Status (Compact Override Controls) */}
             <div className="space-y-2.5">
-              {settings.shiftWorkEnabled && (
-                <div className="grid grid-cols-2 gap-2">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="text-[11px] font-semibold text-slate-400">
+                    กะทำงานวันนี้ (Shift)
+                  </label>
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    {shiftOverride
+                      ? `กำหนดเอง: ${shiftOverride === 'NIGHT' ? '🌙 Night' : '☀️ Day'}`
+                      : `อัตโนมัติ: ${autoShiftPeriod === 'NIGHT' ? '🌙 Night' : '☀️ Day'}`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => handleShiftPeriodChange('DAY')}
-                    className={`py-2 px-2.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      shiftPeriod === 'DAY'
+                    onClick={() => handleShiftOverrideChange(undefined)}
+                    className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border flex flex-col items-center justify-center leading-tight transition-all cursor-pointer ${
+                      shiftOverride === undefined
+                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/70'
+                        : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    <span>อัตโนมัติ</span>
+                    <span className="text-[9px] font-medium opacity-80">(ตามรอบกะ)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleShiftOverrideChange('DAY')}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      shiftOverride === 'DAY'
                         ? 'bg-amber-500/20 text-amber-200 border-amber-400/70'
                         : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'
                     }`}
                   >
-                    <Sun className="w-3.5 h-3.5" />
-                    <span>กะเช้า (Day)</span>
+                    <span>☀️ Day</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleShiftPeriodChange('NIGHT')}
-                    className={`py-2 px-2.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      shiftPeriod === 'NIGHT'
+                    onClick={() => handleShiftOverrideChange('NIGHT')}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      shiftOverride === 'NIGHT'
                         ? 'bg-purple-500/25 text-purple-200 border-purple-400/70'
                         : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'
                     }`}
                   >
-                    <Moon className="w-3.5 h-3.5" />
-                    <span>กะดึก (Night)</span>
+                    <span>🌙 Night</span>
                   </button>
                 </div>
-              )}
+              </div>
 
               <div>
                 <label className="text-[11px] font-semibold text-slate-400 block mb-1.5">

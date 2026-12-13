@@ -181,7 +181,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {appName}
                 </span>
                 <span className="text-[8px] sm:text-[9px] font-bold px-1 sm:px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap shrink-0">
-                  กะ {settings.shiftGroup}
+                  {settings.shiftGroup === 'NONE' ? 'ไม่มีกะ' : `กะ ${settings.shiftGroup}`}
                 </span>
               </div>
               <p className="text-[10px] text-slate-500 dark:text-slate-400 hidden md:block truncate max-w-[200px]">
@@ -542,7 +542,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     เมนูการทำงาน & การตั้งค่า
                   </span>
                   <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800">
-                    กะ {settings.shiftGroup}
+                    {settings.shiftGroup === 'NONE' ? 'ไม่มีกะ' : `กะ ${settings.shiftGroup}`}
                   </span>
                 </div>
 

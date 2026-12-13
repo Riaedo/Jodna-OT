@@ -149,8 +149,8 @@
         },
         "shiftGroup": {
           "type": "string",
-          "description": "Shift group A or B",
-          "enum": ["A", "B"]
+          "description": "Shift group A, B, or NONE (No Shift — every Saturday and Sunday off)",
+          "enum": ["A", "B", "NONE"]
         },
         "shiftReferenceDate": {
           "type": "string",
@@ -159,7 +159,12 @@
         },
         "shiftReferencePeriod": {
           "type": "string",
-          "description": "Shift period on reference date",
+          "description": "Legacy alias for shift period on reference date",
+          "enum": ["DAY", "NIGHT"]
+        },
+        "shiftReferenceType": {
+          "type": "string",
+          "description": "Reference shift type on shiftReferenceDate (DAY or NIGHT)",
           "enum": ["DAY", "NIGHT"]
         },
         "leaveYearStartMonth": {
@@ -184,7 +189,7 @@
         },
         "yearlyTaxDeductions": {
           "type": "object",
-          "description": "Annual tax deduction and other income plans keyed by CE year, including otherIncomeBonus, otherIncomes (array of TaxOtherIncomeItem), and customStimulusItems"
+          "description": "Annual tax deduction and other income plans keyed by CE year, including monthlyGrossIncomeOverrides (per-month PaySlip gross income map keyed by YYYY-MM), grossIncomeFromSlipsOverride, otherIncomeBonus, otherIncomes (array of TaxOtherIncomeItem), and customStimulusItems"
         },
         "updatedAt": {
           "type": "string",
@@ -216,7 +221,7 @@
         },
         "records": {
           "type": "array",
-          "description": "Array of DailyRecord objects for the cycle (max 40 entries, including optional clockInTime, clockOutTime, and compressed evidencePhotoUrl)"
+          "description": "Array of DailyRecord objects for the cycle (max 40 entries, including optional shiftOverride DAY/NIGHT, clockInTime, clockOutTime, clockInPhotoUrl, clockOutPhotoUrl, and compressed evidencePhotoUrl)"
         },
         "updatedAt": {
           "type": "string",
@@ -404,6 +409,10 @@
         "baseSalary": {
           "type": "number",
           "description": "Extracted or entered base salary (ACT_BASE_SALARY)"
+        },
+        "grossIncome": {
+          "type": "number",
+          "description": "Extracted or entered total gross income before deductions (TOTAL_INCOME)"
         },
         "netIncome": {
           "type": "number",

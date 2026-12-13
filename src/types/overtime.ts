@@ -1,6 +1,6 @@
 export type ShiftType = 'NORMAL' | 'H' | 'E' | 'D' | 'J';
 export type ShiftPeriod = 'DAY' | 'NIGHT';
-export type ShiftGroup = 'A' | 'B';
+export type ShiftGroup = 'A' | 'B' | 'NONE';
 export type AppView = 'timesheet' | 'calendar' | 'leave' | 'holidays' | 'dashboard';
 
 export interface Holiday {
@@ -21,7 +21,8 @@ export interface DailyRecord {
   dayNumber: number; // 1-31
   shiftType: ShiftType; // NORMAL = ปกติ, H = วันหยุด, E = ลาป่วย, D = ลากิจ, J = ลาพักร้อน
   shiftPeriod?: ShiftPeriod; // 'DAY' (กะเช้า) หรือ 'NIGHT' (กะดึก)
-  isSaturdayOff?: boolean; // เป็นวันเสาร์สลับหยุดตามกะ A/B
+  shiftOverride?: ShiftPeriod; // กะที่ผู้ใช้กำหนดเองรายวัน ('DAY' | 'NIGHT') หากไม่ระบุจะใช้รอบกะอัตโนมัติ
+  isSaturdayOff?: boolean; // เป็นวันเสาร์หยุดตามกะ A/B หรือไม่มีกะ (หยุดทุกเสาร์)
   isBeforeWorkStart?: boolean; // อยู่ก่อนวันเริ่มทำงานที่กำหนด (ยังไม่เริ่มงาน)
   holidayName?: string; // ชื่อวันหยุดถ้าตรงกับวันหยุด
   ot1_0: number; // hours for OT 1.0x
@@ -66,6 +67,8 @@ export interface OtherTaxIncomeItem {
 }
 
 export interface TaxDeductionConfig {
+  grossIncomeFromSlipsOverride?: number | null; // Legacy annual gross income override from PaySlips
+  monthlyGrossIncomeOverrides?: Record<string, number>; // รายรับรวม (TOTAL_INCOME) รายเดือนจากคลังสลิปหรือแก้ไขเอง Key: YYYY-MM (>0 ใช้ยอดนี้, 0 บังคับใช้ยอดแอป)
   otherIncomeBonus: number; // โบนัส / รายได้พิเศษอื่นทั้งปี
   otherIncomes?: OtherTaxIncomeItem[]; // เงินได้ส่วนอื่นๆ แบบรายการอิสระพร้อมภาษีหัก ณ ที่จ่ายต่อปีภาษี
   personalDeduction?: number; // ค่าลดหย่อนส่วนตัว 60,000 บาท
@@ -123,7 +126,8 @@ export interface PayrollSettings {
   shiftWorkEnabled: boolean; // เข้ากะ (true) หรือ ไม่เข้ากะ (false)
   shiftGroup: ShiftGroup; // กะ A หรือ กะ B (มีให้เลือกเสมอทั้งเข้ากะและไม่เข้ากะ)
   shiftReferenceDate: string; // วันที่อ้างอิงสลับกะ เช่น "2026-10-01"
-  shiftReferencePeriod: ShiftPeriod; // เริ่มต้นที่ DAY หรือ NIGHT
+  shiftReferencePeriod: ShiftPeriod; // เริ่มต้นที่ DAY หรือ NIGHT (legacy alias)
+  shiftReferenceType?: ShiftPeriod; // กะเริ่มต้นในวันที่อ้างอิง ('DAY' | 'NIGHT')
 
   // Leave Year Cycle Configuration
   leaveYearStartMonth: number; // เดือนเริ่มรอบปีลา (1 = ม.ค., 10 = ต.ค., 12 = ธ.ค.)
@@ -227,6 +231,7 @@ export interface PaySlipAttachment {
   slipType?: PaySlipType; // 'regular' (เงินเดือนปกติ) | 'bonus' (สลิปโบนัส)
   imageDataUrl: string; // Compressed JPEG data URL
   baseSalary?: number; // รายได้ / เงินเดือน (ACT_BASE_SALARY)
+  grossIncome?: number; // รายรับรวม (TOTAL_INCOME)
   netIncome?: number; // รายรับสุทธิ (ACT_INCOME)
   incomeTax?: number; // หักภาษีเงินได้ (INCOME_TAX)
   socialSecurity?: number; // หักประกันสังคม (INSU_DEDU)

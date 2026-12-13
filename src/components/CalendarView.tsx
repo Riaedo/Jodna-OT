@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DailyRecord, PayrollSettings, PayrollSummary } from '../types/overtime';
-import { formatCurrency, round2 } from '../utils/calculator';
+import { formatCurrency, getEffectiveShiftPeriod, round2 } from '../utils/calculator';
 import {
   Calendar as CalendarIcon,
   Camera,
@@ -115,12 +115,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     if (!effectiveTodayRecord || !onQuickSaveRecord) return;
     const nowTime = formatCurrentTimeHHmm();
     setLiveTimeHHmm(nowTime);
+    const todayShiftPeriod = getEffectiveShiftPeriod(effectiveTodayRecord, settings);
 
     const autoOt = calculateAutoOtFromClockTimes({
       date: effectiveTodayRecord.date,
       clockInTime: effectiveTodayRecord.clockInTime,
       clockOutTime: nowTime,
-      shiftPeriod: effectiveTodayRecord.shiftPeriod || 'DAY',
+      shiftPeriod: todayShiftPeriod,
+      shiftOverride: effectiveTodayRecord.shiftOverride,
       shiftType: effectiveTodayRecord.shiftType || 'NORMAL',
       shiftGroup: settings.shiftGroup,
       records,
@@ -129,6 +131,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
     const updated: DailyRecord = {
       ...effectiveTodayRecord,
+      shiftPeriod: todayShiftPeriod,
       clockOutTime: nowTime,
       isBeforeWorkStart: false,
       ...(autoOt.totalHours > 0
@@ -263,11 +266,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-300 min-w-0 truncate">
             <span className="font-bold text-emerald-300 whitespace-nowrap shrink-0">
-              กะ {settings.shiftGroup}
+              {settings.shiftGroup === 'NONE' ? 'ไม่มีกะ' : `กะ ${settings.shiftGroup}`}
             </span>
             <span className="text-slate-600 shrink-0" aria-hidden="true">·</span>
             <span className="truncate text-slate-300">
-              {settings.shiftWorkEnabled ? 'สลับ Day/Night' : 'เวลาปกติ'}
+              {settings.shiftGroup === 'NONE'
+                ? 'หยุดเสาร์-อาทิตย์ทุกสัปดาห์'
+                : settings.shiftWorkEnabled
+                ? 'สลับ Day/Night'
+                : 'เวลาปกติ'}
             </span>
           </div>
 
@@ -533,31 +540,35 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               const dowThai = thaiDays[dayOfWeekIdx];
               const thaiMonthAbbr = dateObj.toLocaleDateString('th-TH', { month: 'short' });
 
+              const isBeforeStart = Boolean(
+                r.isBeforeWorkStart || (settings.workStartDate && r.date < settings.workStartDate)
+              );
+              const isFutureInCycle = Boolean(latestDate && r.date > latestDate);
+              const isOutOfRange = isBeforeStart;
+
               const isToday = r.date === todayDateStr;
               const isWeekend = dayOfWeekIdx === 0 || dayOfWeekIdx === 6;
-              const isHoliday = r.shiftType === 'H';
               const isSick = r.shiftType === 'E';
               const isPersonal = r.shiftType === 'D';
               const isVacation = r.shiftType === 'J';
               const isLeave = isSick || isPersonal || isVacation;
+              const isHoliday =
+                r.shiftType === 'H' ||
+                (settings.shiftGroup === 'NONE' && !isOutOfRange && dayOfWeekIdx === 6 && !isLeave);
 
               const ot1_5 = Number(r.ot1_5) || 0;
               const ot1_0 = Number(r.ot1_0) || 0;
               const ot3_0 = Number(r.ot3_0) || 0;
               const totalDayHours = ot1_5 + ot1_0 + ot3_0;
-              const isNight = r.shiftPeriod === 'NIGHT';
+              const hasShiftRotation = settings.shiftWorkEnabled && settings.shiftGroup !== 'NONE';
+              const scheduledShiftPeriod = getEffectiveShiftPeriod(r, settings);
+              const isNight = scheduledShiftPeriod === 'NIGHT';
               const hasPhoto = hasAnyEvidencePhoto(r);
 
               const dayEarn =
                 ot1_5 * summary.ot1_5_rate +
                 ot1_0 * summary.ot1_0_rate +
                 ot3_0 * summary.ot3_0_rate;
-
-              const isBeforeStart = Boolean(
-                r.isBeforeWorkStart || (settings.workStartDate && r.date < settings.workStartDate)
-              );
-              const isAfterLatest = Boolean(latestDate && r.date > latestDate);
-              const isOutOfRange = isBeforeStart || isAfterLatest;
 
               const statusBadge = isHoliday
                 ? { code: 'H', cls: 'bg-amber-950 text-amber-300 border-amber-700/70' }
@@ -569,14 +580,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 ? { code: 'J', cls: 'bg-teal-950 text-teal-300 border-teal-700/70' }
                 : null;
 
-              const showShiftIcon = !isOutOfRange && settings.shiftWorkEnabled;
+              const showShiftIcon = !isOutOfRange && (hasShiftRotation || Boolean(r.shiftOverride));
               const hasBothShiftAndStatus = Boolean(showShiftIcon && statusBadge);
 
               return (
                 <div
                   key={r.id}
                   onClick={() => {
-                    if (!isOutOfRange) onSelectDate(r);
+                    if (!isOutOfRange) {
+                      onSelectDate({
+                        ...r,
+                        shiftType: isHoliday ? 'H' : r.shiftType,
+                        shiftPeriod: scheduledShiftPeriod,
+                      });
+                    }
                   }}
                   className={`min-w-0 overflow-hidden min-h-[68px] sm:min-h-[86px] rounded-md p-1 sm:p-1.5 gap-0.5 border transition-all duration-150 flex flex-col justify-between relative group ${
                     isOutOfRange
@@ -593,6 +610,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           ? 'bg-teal-950/35 border-teal-800/70 hover:border-teal-600'
                           : isHoliday
                           ? 'bg-amber-950/30 border-amber-800/70 hover:border-amber-600'
+                          : isFutureInCycle
+                          ? 'bg-slate-900/75 border-slate-800/85 hover:border-indigo-500/70'
                           : 'bg-slate-900/90 border-slate-800 hover:border-indigo-500/70')
                   }`}
                 >
@@ -637,10 +656,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       {/* Right slot: compact icon or single status badge */}
                       {isBeforeStart ? (
                         <span className="text-[7px] px-0.5 rounded bg-slate-800 text-slate-500 font-semibold leading-tight shrink-0">
-                          -
-                        </span>
-                      ) : isAfterLatest ? (
-                        <span className="text-[7.5px] text-slate-600 font-semibold leading-tight shrink-0">
                           -
                         </span>
                       ) : showShiftIcon ? (
