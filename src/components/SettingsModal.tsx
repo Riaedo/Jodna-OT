@@ -13,7 +13,7 @@ import {
   Briefcase
 } from 'lucide-react';
 import { DEFAULT_SETTINGS } from '../data/initialData';
-import { AVAILABLE_ICONS, renderAppIcon } from './BrandEditModal';
+import { AVAILABLE_ICONS, isImageAppIcon, MASCOT_ICON_ID, renderAppIcon } from './BrandEditModal';
 import { useMoneyVisibility, MONEY_MASK } from '../context/MoneyVisibilityContext';
 
 interface SettingsModalProps {
@@ -87,9 +87,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           
           {/* Section 0: Brand & Icon (5: ตรงชื่อและรูปไอคอน กำหนดให้แก้ไขได้) */}
           <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 p-4 rounded-2xl space-y-3">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
-                {renderAppIcon(formData.appIcon || 'Calculator', 'w-4 h-4')}
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`h-9 w-9 rounded-xl flex items-center justify-center overflow-hidden shrink-0 ${
+                  isImageAppIcon(formData.appIcon || MASCOT_ICON_ID)
+                    ? 'bg-[#1B1038] ring-1 ring-purple-400/50'
+                    : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
+                }`}
+              >
+                {renderAppIcon(formData.appIcon || MASCOT_ICON_ID, 'w-4 h-4')}
               </div>
               <div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -133,9 +139,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
                 เลือกรูปไอคอน
               </label>
-              <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+              <div className="grid grid-cols-6 sm:grid-cols-11 gap-1.5">
                 {AVAILABLE_ICONS.map((item) => {
-                  const isSelected = (formData.appIcon || 'Calculator') === item.id;
+                  const isSelected = (formData.appIcon || MASCOT_ICON_ID) === item.id;
                   const IconComp = item.icon;
                   return (
                     <button
@@ -143,13 +149,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       onClick={() => handleChange('appIcon', item.id)}
                       title={item.label}
-                      className={`p-2 rounded-xl flex flex-col items-center justify-center border transition-all ${
+                      className={`p-1.5 rounded-xl flex flex-col items-center justify-center border transition-all cursor-pointer ${
                         isSelected
                           ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
                           : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                       }`}
                     >
-                      <IconComp className="w-4 h-4" />
+                      {item.imageSrc ? (
+                        <img
+                          src={item.imageSrc}
+                          alt={item.label}
+                          referrerPolicy="no-referrer"
+                          className="w-5 h-5 rounded-md object-cover"
+                        />
+                      ) : IconComp ? (
+                        <IconComp className="w-4 h-4" />
+                      ) : null}
                     </button>
                   );
                 })}

@@ -12,7 +12,7 @@ import {
   UserCheck, 
   CalendarCheck, 
   Flame,
-  Smile
+  type LucideIcon,
 } from 'lucide-react';
 
 interface BrandEditModalProps {
@@ -24,7 +24,18 @@ interface BrandEditModalProps {
   onSave: (newName: string, newIcon: string, newSubtitle: string) => void;
 }
 
-export const AVAILABLE_ICONS = [
+export const MASCOT_ICON_ID = 'Mascot';
+export const MASCOT_ICON_SRC = '/assets/aistudio/image_98d52d84.png';
+
+export interface AppIconOption {
+  id: string;
+  label: string;
+  icon?: LucideIcon;
+  imageSrc?: string;
+}
+
+export const AVAILABLE_ICONS: AppIconOption[] = [
+  { id: MASCOT_ICON_ID, label: 'มาสคอต +OT', imageSrc: MASCOT_ICON_SRC },
   { id: 'Calculator', label: 'เครื่องคิดเลข', icon: Calculator },
   { id: 'Briefcase', label: 'กระเป๋าทำงาน', icon: Briefcase },
   { id: 'Clock', label: 'เวลา / โอที', icon: Clock },
@@ -37,9 +48,23 @@ export const AVAILABLE_ICONS = [
   { id: 'Flame', label: 'โอทีไฟแรง', icon: Flame },
 ];
 
+export const isImageAppIcon = (iconId?: string): boolean => {
+  return !iconId || iconId === MASCOT_ICON_ID;
+};
+
 export const renderAppIcon = (iconId: string, className = 'w-5 h-5') => {
+  if (isImageAppIcon(iconId)) {
+    return (
+      <img
+        src={MASCOT_ICON_SRC}
+        alt="Jodna OT Mascot"
+        referrerPolicy="no-referrer"
+        className="w-full h-full object-cover rounded-[inherit]"
+      />
+    );
+  }
   const found = AVAILABLE_ICONS.find((item) => item.id === iconId);
-  if (found) {
+  if (found?.icon) {
     const IconComp = found.icon;
     return <IconComp className={className} />;
   }
@@ -55,13 +80,13 @@ export const BrandEditModal: React.FC<BrandEditModalProps> = ({
   onSave,
 }) => {
   const [name, setName] = useState(appName || '');
-  const [icon, setIcon] = useState(appIcon || 'Calculator');
+  const [icon, setIcon] = useState(appIcon || MASCOT_ICON_ID);
   const [subtitle, setSubtitle] = useState(appSubtitle || '');
 
   useEffect(() => {
     if (isOpen) {
       setName(appName || '');
-      setIcon(appIcon || 'Calculator');
+      setIcon(appIcon || MASCOT_ICON_ID);
       setSubtitle(appSubtitle || '');
     }
   }, [isOpen, appName, appIcon, appSubtitle]);
@@ -81,8 +106,14 @@ export const BrandEditModal: React.FC<BrandEditModalProps> = ({
         
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`h-9 w-9 rounded-xl flex items-center justify-center overflow-hidden shrink-0 ${
+                isImageAppIcon(icon)
+                  ? 'bg-[#1B1038] ring-1 ring-purple-400/50'
+                  : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
+              }`}
+            >
               {renderAppIcon(icon, 'w-5 h-5')}
             </div>
             <div>
@@ -116,7 +147,7 @@ export const BrandEditModal: React.FC<BrandEditModalProps> = ({
               onChange={(e) => setName(e.target.value)}
               placeholder="เช่น OT PayMaster, บจก. สยาม ออโต้"
               required
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-sm text-slate-800 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-base sm:text-sm text-slate-800 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
@@ -130,7 +161,7 @@ export const BrandEditModal: React.FC<BrandEditModalProps> = ({
               value={subtitle}
               onChange={(e) => setSubtitle(e.target.value)}
               placeholder="เช่น ระบบคำนวณโอทีและสลิปเงินเดือน"
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-base sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
@@ -139,7 +170,7 @@ export const BrandEditModal: React.FC<BrandEditModalProps> = ({
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
               เลือกรูปไอคอน (Icon)
             </label>
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
               {AVAILABLE_ICONS.map((item) => {
                 const isSelected = icon === item.id;
                 const IconComponent = item.icon;
@@ -149,13 +180,22 @@ export const BrandEditModal: React.FC<BrandEditModalProps> = ({
                     type="button"
                     onClick={() => setIcon(item.id)}
                     title={item.label}
-                    className={`flex flex-col items-center justify-center p-2.5 rounded-xl border transition-all ${
+                    className={`flex flex-col items-center justify-center p-2 rounded-xl border transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-600/30 scale-105'
                         : 'bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    <IconComponent className="w-5 h-5 mb-1" />
+                    {item.imageSrc ? (
+                      <img
+                        src={item.imageSrc}
+                        alt={item.label}
+                        referrerPolicy="no-referrer"
+                        className="w-6 h-6 rounded-md object-cover mb-1"
+                      />
+                    ) : IconComponent ? (
+                      <IconComponent className="w-5 h-5 mb-1" />
+                    ) : null}
                     <span className="text-[9px] font-medium truncate w-full text-center">
                       {item.label}
                     </span>
@@ -171,7 +211,13 @@ export const BrandEditModal: React.FC<BrandEditModalProps> = ({
               ตัวอย่างการแสดงผลบนแถบเมนู:
             </span>
             <div className="flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center text-white shadow-md shadow-indigo-500/20">
+              <div
+                className={`h-9 w-9 rounded-xl flex items-center justify-center overflow-hidden shadow-md shadow-indigo-500/20 shrink-0 ${
+                  isImageAppIcon(icon)
+                    ? 'bg-[#1B1038] ring-1 ring-purple-400/50'
+                    : 'bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 text-white'
+                }`}
+              >
                 {renderAppIcon(icon, 'w-4 h-4')}
               </div>
               <div>

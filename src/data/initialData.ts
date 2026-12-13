@@ -3,7 +3,7 @@ import { createCycleRecords } from '../utils/calculator';
 
 export const DEFAULT_SETTINGS: PayrollSettings = {
   appName: '',
-  appIcon: 'Calculator',
+  appIcon: 'Mascot',
   appSubtitle: '',
   employeeName: '',
   employeeId: '',

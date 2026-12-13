@@ -21,7 +21,7 @@ import {
   FileImage
 } from 'lucide-react';
 import { PayrollSettings, AppView } from '../types/overtime';
-import { renderAppIcon } from './BrandEditModal';
+import { isImageAppIcon, MASCOT_ICON_ID, renderAppIcon } from './BrandEditModal';
 import { UserAuthButton } from './UserAuthButton';
 import { useAuth } from '../context/AuthContext';
 import { useMoneyVisibility } from '../context/MoneyVisibilityContext';
@@ -150,7 +150,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const appName = settings.appName || 'OT PayMaster';
   const appSubtitle = settings.appSubtitle || 'ระบบคำนวณโอทีและสลิปเงินเดือน';
-  const appIcon = settings.appIcon || 'Calculator';
+  const appIcon = settings.appIcon || MASCOT_ICON_ID;
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 text-slate-800 dark:text-white shadow-sm backdrop-blur-md transition-colors duration-200">
@@ -169,8 +169,16 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="flex items-center gap-1.5 sm:gap-2 cursor-pointer group rounded-xl p-1 -ml-1 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 max-w-[120px] xs:max-w-[160px] sm:max-w-none min-w-0"
             title="คลิกเพื่อแก้ไขชื่อระบบและรูปไอคอน"
           >
-            <div className="relative h-7 w-7 xs:h-8 xs:w-8 sm:h-9 sm:w-9 rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-md shadow-indigo-500/20 text-white shrink-0 group-hover:scale-105 transition-transform aspect-square">
-              {renderAppIcon(appIcon, 'w-3.5 h-3.5 xs:w-4 xs:h-4 sm:w-4.5 sm:h-4.5 shrink-0')}
+            <div className="relative h-7 w-7 xs:h-8 xs:w-8 sm:h-9 sm:w-9 rounded-xl shrink-0 group-hover:scale-105 transition-transform aspect-square">
+              <div
+                className={`h-full w-full rounded-xl flex items-center justify-center overflow-hidden shadow-md shadow-indigo-500/20 ${
+                  isImageAppIcon(appIcon)
+                    ? 'bg-[#1B1038] ring-1 ring-purple-400/50'
+                    : 'bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 text-white'
+                }`}
+              >
+                {renderAppIcon(appIcon, 'w-3.5 h-3.5 xs:w-4 xs:h-4 sm:w-4.5 sm:h-4.5 shrink-0')}
+              </div>
               <span className="absolute -bottom-1 -right-1 bg-white dark:bg-slate-900 text-indigo-600 rounded-full p-0.5 shadow opacity-0 group-hover:opacity-100 transition-opacity">
                 <Pencil className="w-2.5 h-2.5" />
               </span>

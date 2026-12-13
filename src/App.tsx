@@ -2460,7 +2460,7 @@ export default function App() {
           isOpen={isBrandEditModalOpen}
           onClose={() => setIsBrandEditModalOpen(false)}
           appName={settings.appName || 'OT PayMaster'}
-          appIcon={settings.appIcon || 'Calculator'}
+          appIcon={settings.appIcon || 'Mascot'}
           appSubtitle={settings.appSubtitle || 'ระบบคำนวณโอทีและสลิปเงินเดือน'}
           onSave={async (newName, newIcon, newSubtitle) => {
             const nextSettings = {

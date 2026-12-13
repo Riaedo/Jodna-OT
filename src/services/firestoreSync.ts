@@ -315,7 +315,7 @@ export async function saveUserSettings(userId: string, settings: PayrollSettings
     const cleanPayload: any = {
       userId,
       appName: settings.appName || '',
-      appIcon: settings.appIcon || 'Calculator',
+      appIcon: settings.appIcon || 'Mascot',
       appSubtitle: settings.appSubtitle || '',
       employeeName: settings.employeeName || '',
       employeeId: settings.employeeId || '',
